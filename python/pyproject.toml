@@ -1,0 +1,21 @@
+[project]
+name = "mindcraft-brain"
+version = "0.1.0"
+description = "Python brain for Mindcraft - PydanticAI-powered LLM agent"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.0",
+    "python-socketio[asyncio_client]>=5.10",
+    "aiohttp>=3.9",
+    "pydantic-ai>=0.1",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+]

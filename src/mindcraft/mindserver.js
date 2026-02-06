@@ -16,6 +16,7 @@ let io;
 let server;
 const agent_connections = {};
 const agent_listeners = [];
+const brain_connections = {}; // { agentName: socket }
 
 const settings_spec = JSON.parse(readFileSync(path.join(__dirname, 'public/settings_spec.json'), 'utf8'));
 
@@ -136,6 +137,13 @@ export function createMindServer(host_public = false, port = 8080) {
             if (agent_listeners.includes(socket)) {
                 removeListener(socket);
             }
+            // Clean up brain connections for this socket
+            for (const agentName in brain_connections) {
+                if (brain_connections[agentName] === socket) {
+                    console.log(`Brain disconnected for agent: ${agentName}`);
+                    delete brain_connections[agentName];
+                }
+            }
         });
 
         socket.on('chat-message', (agentName, json) => {
@@ -211,6 +219,42 @@ export function createMindServer(host_public = false, port = 8080) {
         socket.on('bot-output', (agentName, message) => {
             io.emit('bot-output', agentName, message);
         });
+
+        // --- Brain bridge events (Python brain ↔ JS body) ---
+
+        socket.on('brain-connect', (data) => {
+            const agentName = data.agent_name;
+            brain_connections[agentName] = socket;
+            console.log(`Brain connected for agent: ${agentName}`);
+        });
+
+        socket.on('brain-execute-command', (data) => {
+            const { agent_name, command } = data;
+            if (!agent_connections[agent_name]) {
+                console.warn(`brain-execute-command: agent ${agent_name} not found`);
+                return;
+            }
+            if (!agent_connections[agent_name].socket) {
+                console.warn(`brain-execute-command: agent ${agent_name} has no socket`);
+                return;
+            }
+            agent_connections[agent_name].socket.emit('send-message', { from: 'BRAIN', message: command });
+        });
+
+        socket.on('brain-prompt-response', (data) => {
+            const { agent_name } = data;
+            if (!agent_connections[agent_name]) {
+                console.warn(`brain-prompt-response: agent ${agent_name} not found`);
+                return;
+            }
+            if (!agent_connections[agent_name].socket) {
+                console.warn(`brain-prompt-response: agent ${agent_name} has no socket`);
+                return;
+            }
+            agent_connections[agent_name].socket.emit('brain-prompt-response', data);
+        });
+
+        // --- End brain bridge events ---
 
         socket.on('listen-to-agents', () => {
             addListener(socket);
