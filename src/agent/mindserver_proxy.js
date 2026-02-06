@@ -15,6 +15,8 @@ class MindServerProxy {
         this.socket = null;
         this.connected = false;
         this.agents = [];
+        this._pendingBrainPrompts = new Map();
+        this._brainConnected = false;
         MindServerProxy.instance = this;
     }
 
@@ -69,6 +71,24 @@ class MindServerProxy {
             }
         });
 
+        this.socket.on('brain-prompt-response', (data) => {
+            const pending = this._pendingBrainPrompts.get(data.id);
+            if (pending) {
+                clearTimeout(pending.timeout);
+                this._pendingBrainPrompts.delete(data.id);
+                if (data.error) {
+                    pending.reject(new Error(data.error));
+                } else {
+                    pending.resolve(data.response);
+                }
+            }
+        });
+
+        this.socket.on('brain-status', (data) => {
+            this._brainConnected = data.connected;
+            console.log(`Brain status: ${data.connected ? 'connected' : 'disconnected'}`);
+        });
+
         this.socket.on('get-full-state', (callback) => {
             try {
                 const state = getFullState(this.agent);
@@ -115,6 +135,28 @@ class MindServerProxy {
 
     shutdown() {
         this.socket.emit('shutdown');
+    }
+
+    hasBrainConnected() {
+        return this._brainConnected;
+    }
+
+    sendBrainPromptRequest(agentName, requestId, history, systemPrompt, timeoutMs = 60000) {
+        return new Promise((resolve, reject) => {
+            const timer = setTimeout(() => {
+                this._pendingBrainPrompts.delete(requestId);
+                reject(new Error('Brain prompt request timed out'));
+            }, timeoutMs);
+
+            this._pendingBrainPrompts.set(requestId, { resolve, reject, timeout: timer });
+
+            this.socket.emit('brain-prompt-request', {
+                agent_name: agentName,
+                id: requestId,
+                history: history,
+                system_prompt: systemPrompt,
+            });
+        });
     }
 
     getSocket() {

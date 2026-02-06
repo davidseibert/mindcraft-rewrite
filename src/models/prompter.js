@@ -1,10 +1,12 @@
 import { readFileSync, mkdirSync, writeFileSync} from 'fs';
+import { randomUUID } from 'crypto';
 import { Examples } from '../utils/examples.js';
 import { getCommandDocs } from '../agent/commands/index.js';
 import { SkillLibrary } from "../agent/library/skill_library.js";
 import { stringifyTurns } from '../utils/text.js';
 import { getCommand } from '../agent/commands/index.js';
 import settings from '../agent/settings.js';
+import { serverProxy } from '../agent/mindserver_proxy.js';
 import { promises as fs } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -225,7 +227,18 @@ export class Prompter {
             let generation;
 
             try {
-                generation = await this.chat_model.sendRequest(messages, prompt);
+                if (serverProxy.hasBrainConnected()) {
+                    try {
+                        generation = await serverProxy.sendBrainPromptRequest(
+                            this.agent.name, randomUUID(), messages, prompt
+                        );
+                    } catch (brainError) {
+                        console.warn('Brain prompt failed, falling back to JS model:', brainError.message);
+                        generation = await this.chat_model.sendRequest(messages, prompt);
+                    }
+                } else {
+                    generation = await this.chat_model.sendRequest(messages, prompt);
+                }
                 if (typeof generation !== 'string') {
                     console.error('Error: Generated response is not a string', generation);
                     throw new Error('Generated response is not a string');

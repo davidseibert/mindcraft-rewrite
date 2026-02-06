@@ -142,6 +142,10 @@ export function createMindServer(host_public = false, port = 8080) {
                 if (brain_connections[agentName] === socket) {
                     console.log(`Brain disconnected for agent: ${agentName}`);
                     delete brain_connections[agentName];
+                    // Notify the agent process that brain disconnected
+                    if (agent_connections[agentName]?.socket) {
+                        agent_connections[agentName].socket.emit('brain-status', { connected: false });
+                    }
                 }
             }
         });
@@ -226,6 +230,25 @@ export function createMindServer(host_public = false, port = 8080) {
             const agentName = data.agent_name;
             brain_connections[agentName] = socket;
             console.log(`Brain connected for agent: ${agentName}`);
+            // Notify the agent process that a brain is now connected
+            if (agent_connections[agentName]?.socket) {
+                agent_connections[agentName].socket.emit('brain-status', { connected: true });
+            }
+        });
+
+        socket.on('brain-prompt-request', (data) => {
+            const { agent_name } = data;
+            const brainSocket = brain_connections[agent_name];
+            if (brainSocket) {
+                brainSocket.emit('brain-prompt-request', data);
+            } else {
+                // No brain connected — tell the agent process so it can fall back to JS model
+                socket.emit('brain-prompt-response', {
+                    agent_name,
+                    id: data.id,
+                    error: 'No brain connected',
+                });
+            }
         });
 
         socket.on('brain-execute-command', (data) => {
