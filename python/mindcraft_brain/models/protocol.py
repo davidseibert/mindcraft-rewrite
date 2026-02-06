@@ -14,6 +14,7 @@ class ChatMessage(BaseModel):
 
 class BrainConnectMessage(BaseModel):
     agent_name: str
+    mode: str = "prompt"  # "prompt" (Phase 1) or "agentic" (Phase 2)
 
 
 class BrainExecuteCommand(BaseModel):
@@ -34,3 +35,91 @@ class BrainPromptResponse(BaseModel):
     agent_name: str
     id: str
     response: str
+
+
+# --- Phase 2 models ---
+
+
+class CommandInfo(BaseModel):
+    name: str
+    is_action: bool
+
+
+class HandleMessageSettings(BaseModel):
+    max_commands: int
+    show_command_syntax: str  # "full" | "shortened" | "none"
+
+
+class BrainHandleMessage(BaseModel):
+    """JS asks Python to run the full agentic loop."""
+    id: str
+    agent_name: str
+    source: str
+    message: str
+    max_responses: int | None = None  # None or -1 means unlimited
+    history: list[ChatMessage]
+    behavior_log: str
+    settings: HandleMessageSettings
+    command_list: list[CommandInfo]
+
+
+class BrainHandleMessageDone(BaseModel):
+    """Python signals the agentic loop is finished."""
+    id: str
+    agent_name: str
+    used_command: bool
+
+
+class BrainBuildPrompt(BaseModel):
+    """Python asks JS to build the system prompt."""
+    id: str
+    agent_name: str
+    history: list[ChatMessage]
+
+
+class BrainBuildPromptResult(BaseModel):
+    """JS returns the built system prompt."""
+    id: str
+    agent_name: str
+    system_prompt: str
+
+
+class BrainExecuteCommandRequest(BaseModel):
+    """Python asks JS to execute a command."""
+    id: str
+    agent_name: str
+    command: str
+    full_response: str
+    source: str
+
+
+class BrainExecuteCommandResult(BaseModel):
+    """JS returns the command execution result."""
+    id: str
+    agent_name: str
+    result: str | None
+
+
+class BrainChatOutput(BaseModel):
+    """Python sends a chat message to display in Minecraft."""
+    agent_name: str
+    message: str
+    source: str
+
+
+class HistoryEntry(BaseModel):
+    name: str
+    content: str
+
+
+class BrainHistorySync(BaseModel):
+    """Python sends history entries to persist in JS."""
+    agent_name: str
+    entries: list[HistoryEntry]
+
+
+class BrainSelfPromptControl(BaseModel):
+    """JS sends self-prompter control signals to Python."""
+    agent_name: str
+    action: str  # "start" | "pause" | "stop"
+    prompt: str | None = None

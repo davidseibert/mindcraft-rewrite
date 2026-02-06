@@ -1,3 +1,5 @@
+import { serverProxy } from './mindserver_proxy.js';
+
 const STOPPED = 0
 const ACTIVE = 1
 const PAUSED = 2
@@ -12,6 +14,10 @@ export class SelfPrompter {
         this.cooldown = 2000;
     }
 
+    _isBrainAgentic() {
+        return serverProxy.hasBrainConnected() && serverProxy.getBrainMode() === 'agentic';
+    }
+
     start(prompt) {
         console.log('Self-prompting started.');
         if (!prompt) {
@@ -21,6 +27,10 @@ export class SelfPrompter {
         }
         this.state = ACTIVE;
         this.prompt = prompt;
+        if (this._isBrainAgentic()) {
+            serverProxy.sendBrainSelfPromptStart(this.agent.name, prompt);
+            return;
+        }
         this.startLoop();
     }
 
@@ -54,6 +64,7 @@ export class SelfPrompter {
     }
 
     async startLoop() {
+        if (this._isBrainAgentic()) return; // Python brain handles the loop
         if (this.loop_active) {
             console.warn('Self-prompt loop is already active. Ignoring request.');
             return;
@@ -87,6 +98,7 @@ export class SelfPrompter {
     }
 
     update(delta) {
+        if (this._isBrainAgentic()) return; // Python brain handles auto-restart
         // automatically restarts loop
         if (this.state === ACTIVE && !this.loop_active && !this.interrupt) {
             if (this.agent.isIdle())
@@ -121,14 +133,22 @@ export class SelfPrompter {
         this.interrupt = true;
         if (stop_action)
             await this.agent.actions.stop();
-        this.stopLoop();
+        if (this._isBrainAgentic()) {
+            serverProxy.sendBrainSelfPromptStop(this.agent.name);
+        } else {
+            this.stopLoop();
+        }
         this.state = STOPPED;
     }
 
     async pause() {
         this.interrupt = true;
         await this.agent.actions.stop();
-        this.stopLoop();
+        if (this._isBrainAgentic()) {
+            serverProxy.sendBrainSelfPromptPause(this.agent.name);
+        } else {
+            this.stopLoop();
+        }
         this.state = PAUSED;
     }
 

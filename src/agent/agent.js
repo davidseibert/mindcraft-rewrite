@@ -1,10 +1,11 @@
+import { randomUUID } from 'crypto';
 import { History } from './history.js';
 import { Coder } from './coder.js';
 import { VisionInterpreter } from './vision/vision_interpreter.js';
 import { Prompter } from '../models/prompter.js';
 import { initModes } from './modes.js';
 import { initBot } from '../utils/mcdata.js';
-import { containsCommand, commandExists, executeCommand, truncCommandMessage, isAction, blacklistCommands } from './commands/index.js';
+import { containsCommand, commandExists, executeCommand, truncCommandMessage, isAction, blacklistCommands, getCommandList } from './commands/index.js';
 import { ActionManager } from './action_manager.js';
 import { NPCContoller } from './npc/controller.js';
 import { MemoryBank } from './memory_bank.js';
@@ -297,7 +298,7 @@ export class Agent {
         console.log('received message from', source, ':', message);
 
         const checkInterrupt = () => this.self_prompter.shouldInterrupt(self_prompt) || this.shut_up || convoManager.responseScheduledFor(source);
-        
+
         let behavior_log = this.bot.modes.flushBehaviorLog().trim();
         if (behavior_log.length > 0) {
             const MAX_LOG = 500;
@@ -305,6 +306,36 @@ export class Agent {
                 behavior_log = '...' + behavior_log.substring(behavior_log.length - MAX_LOG);
             }
             behavior_log = 'Recent behaviors log: \n' + behavior_log;
+        }
+
+        // Delegate to Python brain if in agentic mode
+        if (serverProxy.hasBrainConnected() && serverProxy.getBrainMode() === 'agentic') {
+            try {
+                const requestId = randomUUID();
+                const history = this.history.getHistory();
+                const handleSettings = {
+                    max_commands: settings.max_commands,
+                    show_command_syntax: settings.show_command_syntax || 'full',
+                };
+                const commandList = getCommandList();
+
+                if (!self_prompt && this.self_prompter.isActive())
+                    max_responses = 1;
+
+                const result = await serverProxy.sendBrainHandleMessage(
+                    this.name, requestId, source, message,
+                    max_responses, history, behavior_log, handleSettings, commandList
+                );
+                this.history.save();
+                return result.used_command;
+            } catch (error) {
+                console.warn('Brain handle-message failed, falling back to JS:', error.message);
+                // Fall through to JS handling
+            }
+        }
+
+        // JS fallback: add behavior log + message to history
+        if (behavior_log.length > 0) {
             await this.history.add('system', behavior_log);
         }
 

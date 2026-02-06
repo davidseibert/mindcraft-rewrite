@@ -1,7 +1,10 @@
 import { io } from 'socket.io-client';
+import { randomUUID } from 'crypto';
 import convoManager from './conversation.js';
 import { setSettings } from './settings.js';
+import settings from './settings.js';
 import { getFullState } from './library/full_state.js';
+import { containsCommand, executeCommand, truncCommandMessage, isAction } from './commands/index.js';
 
 // agent's individual connection to the mindserver
 // always connect to localhost
@@ -16,7 +19,9 @@ class MindServerProxy {
         this.connected = false;
         this.agents = [];
         this._pendingBrainPrompts = new Map();
+        this._pendingBrainHandleMessages = new Map();
         this._brainConnected = false;
+        this._brainMode = null;
         MindServerProxy.instance = this;
     }
 
@@ -86,7 +91,13 @@ class MindServerProxy {
 
         this.socket.on('brain-status', (data) => {
             this._brainConnected = data.connected;
-            console.log(`Brain status: ${data.connected ? 'connected' : 'disconnected'}`);
+            this._brainMode = data.connected ? (data.mode || 'prompt') : null;
+            console.log(`Brain status: ${data.connected ? 'connected' : 'disconnected'} (mode=${this._brainMode})`);
+            // If brain just connected in agentic mode and self-prompter is active, forward to Python
+            if (data.connected && this._brainMode === 'agentic' && this.agent?.self_prompter?.isActive()) {
+                console.log('Forwarding active self-prompter to Python brain');
+                this.sendBrainSelfPromptStart(this.agent.name, this.agent.self_prompter.prompt);
+            }
         });
 
         this.socket.on('get-full-state', (callback) => {
@@ -96,6 +107,100 @@ class MindServerProxy {
             } catch (error) {
                 console.error('Error getting full state:', error);
                 callback(null);
+            }
+        });
+
+        // Phase 2: Brain asks JS to build system prompt
+        this.socket.on('brain-build-prompt', async (data) => {
+            try {
+                const history = data.history || [];
+                const systemPrompt = await this.agent.prompter.replaceStrings(
+                    this.agent.prompter.profile.conversing,
+                    history,
+                    this.agent.prompter.convo_examples
+                );
+                this.socket.emit('brain-build-prompt-result', {
+                    id: data.id,
+                    agent_name: data.agent_name,
+                    system_prompt: systemPrompt,
+                });
+            } catch (error) {
+                console.error('Error building prompt:', error);
+                this.socket.emit('brain-build-prompt-result', {
+                    id: data.id,
+                    agent_name: data.agent_name,
+                    system_prompt: '',
+                });
+            }
+        });
+
+        // Phase 2: Brain asks JS to execute a command
+        this.socket.on('brain-execute-command', async (data) => {
+            try {
+                const { id, agent_name, command, full_response, source } = data;
+
+                // Format and display the chat message based on show_command_syntax setting
+                const command_name = containsCommand(full_response);
+                if (command_name) {
+                    if (settings.show_command_syntax === "full") {
+                        this.agent.routeResponse(source, full_response);
+                    } else if (settings.show_command_syntax === "shortened") {
+                        let pre_message = full_response.substring(0, full_response.indexOf(command_name)).trim();
+                        let chat_message = `*used ${command_name.substring(1)}*`;
+                        if (pre_message.length > 0)
+                            chat_message = `${pre_message}  ${chat_message}`;
+                        this.agent.routeResponse(source, chat_message);
+                    } else {
+                        let pre_message = full_response.substring(0, full_response.indexOf(command_name)).trim();
+                        if (pre_message.length > 0)
+                            this.agent.routeResponse(source, pre_message);
+                    }
+                }
+
+                // Execute the command
+                let execute_res = await executeCommand(this.agent, full_response);
+                console.log('Brain executed:', command_name, 'and got:', execute_res);
+
+                // Handle self-prompter interaction
+                const self_prompt = source === 'system' || source === agent_name;
+                this.agent.self_prompter.handleUserPromptedCmd(self_prompt, isAction(command_name));
+
+                this.socket.emit('brain-execute-command-result', {
+                    id,
+                    agent_name,
+                    result: execute_res || null,
+                });
+            } catch (error) {
+                console.error('Error executing brain command:', error);
+                this.socket.emit('brain-execute-command-result', {
+                    id: data.id,
+                    agent_name: data.agent_name,
+                    result: `Error: ${error.message}`,
+                });
+            }
+        });
+
+        // Phase 2: Brain sends chat output
+        this.socket.on('brain-chat-output', (data) => {
+            this.agent.routeResponse(data.source, data.message);
+        });
+
+        // Phase 2: Brain syncs history entries
+        this.socket.on('brain-history-sync', (data) => {
+            if (data.entries) {
+                for (const entry of data.entries) {
+                    this.agent.history.add(entry.name, entry.content);
+                }
+            }
+        });
+
+        // Phase 2: Brain signals handleMessage is done
+        this.socket.on('brain-handle-message-done', (data) => {
+            const pending = this._pendingBrainHandleMessages.get(data.id);
+            if (pending) {
+                clearTimeout(pending.timeout);
+                this._pendingBrainHandleMessages.delete(data.id);
+                pending.resolve({ used_command: data.used_command });
             }
         });
 
@@ -139,6 +244,45 @@ class MindServerProxy {
 
     hasBrainConnected() {
         return this._brainConnected;
+    }
+
+    getBrainMode() {
+        return this._brainMode;
+    }
+
+    sendBrainHandleMessage(agentName, requestId, source, message, maxResponses, history, behaviorLog, handleSettings, commandList, timeoutMs = 120000) {
+        return new Promise((resolve, reject) => {
+            const timer = setTimeout(() => {
+                this._pendingBrainHandleMessages.delete(requestId);
+                reject(new Error('Brain handle-message request timed out'));
+            }, timeoutMs);
+
+            this._pendingBrainHandleMessages.set(requestId, { resolve, reject, timeout: timer });
+
+            this.socket.emit('brain-handle-message', {
+                id: requestId,
+                agent_name: agentName,
+                source,
+                message,
+                max_responses: maxResponses,
+                history,
+                behavior_log: behaviorLog,
+                settings: handleSettings,
+                command_list: commandList,
+            });
+        });
+    }
+
+    sendBrainSelfPromptStart(agentName, prompt) {
+        this.socket.emit('brain-self-prompt-start', { agent_name: agentName, prompt });
+    }
+
+    sendBrainSelfPromptPause(agentName) {
+        this.socket.emit('brain-self-prompt-pause', { agent_name: agentName });
+    }
+
+    sendBrainSelfPromptStop(agentName) {
+        this.socket.emit('brain-self-prompt-stop', { agent_name: agentName });
     }
 
     sendBrainPromptRequest(agentName, requestId, history, systemPrompt, timeoutMs = 60000) {

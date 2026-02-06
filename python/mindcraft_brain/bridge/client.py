@@ -8,12 +8,19 @@ from typing import Any, Callable, Coroutine
 
 import socketio
 
-from mindcraft_brain.models.protocol import BrainPromptRequest, BrainPromptResponse
+from mindcraft_brain.models.protocol import (
+    BrainHandleMessage,
+    BrainPromptRequest,
+    BrainPromptResponse,
+    HistoryEntry,
+)
 from mindcraft_brain.models.state import AgentFullState, AgentStatus
 
 logger = logging.getLogger(__name__)
 
 PromptHandler = Callable[[BrainPromptRequest], Coroutine[Any, Any, str]]
+HandleMessageHandler = Callable[[BrainHandleMessage], Coroutine[Any, Any, None]]
+SelfPromptHandler = Callable[[str, str, str | None], Coroutine[Any, Any, None]]
 
 
 class MindcraftBridge:
@@ -25,7 +32,12 @@ class MindcraftBridge:
         self.agent_states: dict[str, AgentFullState] = {}
         self.agent_statuses: list[AgentStatus] = []
         self._prompt_handler: PromptHandler | None = None
+        self._handle_message_handler: HandleMessageHandler | None = None
+        self._self_prompt_handler: SelfPromptHandler | None = None
         self._state_event = asyncio.Event()
+        # Phase 2: pending request-response maps
+        self._pending_build_prompts: dict[str, asyncio.Future[str]] = {}
+        self._pending_execute_commands: dict[str, asyncio.Future[str | None]] = {}
         self._register_handlers()
 
     def _register_handlers(self) -> None:
@@ -61,6 +73,7 @@ class MindcraftBridge:
         async def on_bot_output(agent_name: str, message: str):
             logger.info("[%s] %s", agent_name, message)
 
+        # Phase 1: JS asks Python for an LLM response
         @self.sio.on("brain-prompt-request")
         async def on_brain_prompt_request(data: dict[str, Any]):
             request = BrainPromptRequest.model_validate(data)
@@ -73,22 +86,92 @@ class MindcraftBridge:
             else:
                 logger.warning("Received brain-prompt-request but no handler registered")
 
+        # Phase 2: JS delegates full handleMessage to Python
+        @self.sio.on("brain-handle-message")
+        async def on_brain_handle_message(data: dict[str, Any]):
+            msg = BrainHandleMessage.model_validate(data)
+            if self._handle_message_handler:
+                try:
+                    await self._handle_message_handler(msg)
+                except Exception as e:
+                    logger.exception("handle-message handler error for %s: %s", msg.agent_name, e)
+                    # Still send done so JS doesn't hang
+                    await self.send_handle_message_done(msg.agent_name, msg.id, False)
+            else:
+                logger.warning("Received brain-handle-message but no handler registered")
+                await self.send_handle_message_done(msg.agent_name, msg.id, False)
+
+        # Phase 2: JS returns built system prompt
+        @self.sio.on("brain-build-prompt-result")
+        async def on_brain_build_prompt_result(data: dict[str, Any]):
+            request_id = data.get("id")
+            future = self._pending_build_prompts.pop(request_id, None)
+            if future and not future.done():
+                future.set_result(data.get("system_prompt", ""))
+            else:
+                logger.warning("Received brain-build-prompt-result for unknown id: %s", request_id)
+
+        # Phase 2: JS returns command execution result
+        @self.sio.on("brain-execute-command-result")
+        async def on_brain_execute_command_result(data: dict[str, Any]):
+            request_id = data.get("id")
+            future = self._pending_execute_commands.pop(request_id, None)
+            if future and not future.done():
+                future.set_result(data.get("result"))
+            else:
+                logger.warning("Received brain-execute-command-result for unknown id: %s", request_id)
+
+        # Phase 2: Self-prompter control from JS
+        @self.sio.on("brain-self-prompt-start")
+        async def on_brain_self_prompt_start(data: dict[str, Any]):
+            if self._self_prompt_handler:
+                await self._self_prompt_handler(
+                    data.get("agent_name", ""), "start", data.get("prompt")
+                )
+
+        @self.sio.on("brain-self-prompt-pause")
+        async def on_brain_self_prompt_pause(data: dict[str, Any]):
+            if self._self_prompt_handler:
+                await self._self_prompt_handler(
+                    data.get("agent_name", ""), "pause", None
+                )
+
+        @self.sio.on("brain-self-prompt-stop")
+        async def on_brain_self_prompt_stop(data: dict[str, Any]):
+            if self._self_prompt_handler:
+                await self._self_prompt_handler(
+                    data.get("agent_name", ""), "stop", None
+                )
+
+    # --- Handler registration ---
+
     def set_prompt_handler(self, handler: PromptHandler) -> None:
         """Register a callback for when JS requests an LLM response (Phase 1)."""
         self._prompt_handler = handler
 
+    def set_handle_message_handler(self, handler: HandleMessageHandler) -> None:
+        """Register a callback for when JS delegates full handleMessage (Phase 2)."""
+        self._handle_message_handler = handler
+
+    def set_self_prompt_handler(self, handler: SelfPromptHandler) -> None:
+        """Register a callback for self-prompter control signals."""
+        self._self_prompt_handler = handler
+
+    # --- Connection ---
+
     async def connect(self) -> None:
         await self.sio.connect(self.server_url)
-        # Tell MindServer we want state updates
         await self.sio.emit("listen-to-agents")
 
     async def disconnect(self) -> None:
         await self.sio.disconnect()
 
-    async def register_as_brain(self, agent_name: str) -> None:
+    async def register_as_brain(self, agent_name: str, mode: str = "agentic") -> None:
         """Register this connection as the brain for a named agent."""
-        await self.sio.emit("brain-connect", {"agent_name": agent_name})
-        logger.info("Registered as brain for agent: %s", agent_name)
+        await self.sio.emit("brain-connect", {"agent_name": agent_name, "mode": mode})
+        logger.info("Registered as brain for agent: %s (mode=%s)", agent_name, mode)
+
+    # --- Phase 1 send methods ---
 
     async def send_command(self, agent_name: str, command: str) -> None:
         """Send a command to an agent (e.g. chat message or !command)."""
@@ -101,6 +184,35 @@ class MindcraftBridge:
         """Send an LLM response back to the JS agent (Phase 1)."""
         msg = BrainPromptResponse(agent_name=agent_name, id=request_id, response=response)
         await self.sio.emit("brain-prompt-response", msg.model_dump())
+
+    # --- Phase 2 send methods ---
+
+    async def send_handle_message_done(
+        self, agent_name: str, request_id: str, used_command: bool
+    ) -> None:
+        """Signal that the agentic loop is finished."""
+        await self.sio.emit("brain-handle-message-done", {
+            "id": request_id,
+            "agent_name": agent_name,
+            "used_command": used_command,
+        })
+
+    async def send_chat_output(self, agent_name: str, message: str, source: str) -> None:
+        """Send a chat message to display in Minecraft."""
+        await self.sio.emit("brain-chat-output", {
+            "agent_name": agent_name,
+            "message": message,
+            "source": source,
+        })
+
+    async def send_history_sync(self, agent_name: str, entries: list[HistoryEntry]) -> None:
+        """Send history entries to persist in JS."""
+        await self.sio.emit("brain-history-sync", {
+            "agent_name": agent_name,
+            "entries": [e.model_dump() for e in entries],
+        })
+
+    # --- Utility ---
 
     async def wait_for_state(self, timeout: float = 10.0) -> dict[str, AgentFullState]:
         """Wait until at least one state update is received."""
