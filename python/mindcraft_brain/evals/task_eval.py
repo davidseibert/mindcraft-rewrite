@@ -89,6 +89,11 @@ def load_task_dataset(task_json_path: str | Path) -> Dataset[TaskInputs, TaskOut
     cases: list[Case[TaskInputs, TaskOutput, TaskExpected]] = []
 
     for task_id, task_def in tasks.items():
+        # Skip debug tasks (just stand around, no useful eval signal)
+        if task_def.get("type") == "debug":
+            logger.debug("Skipping debug task: %s", task_id)
+            continue
+
         # Extract goal (may be string or dict for multi-agent)
         goal = task_def.get("goal", "")
         if isinstance(goal, dict):

@@ -14,6 +14,7 @@ class ParamDef:
     type: str  # "str", "int", "float", "bool"
     description: str
     optional: bool = False
+    default: int | float | str | bool | None = None
 
 
 @dataclass(frozen=True)
@@ -308,26 +309,12 @@ QUERIES: list[CommandDef] = [
     CommandDef("modes", "Get all available modes and their docs and see which are on/off.", False),
     CommandDef("savedPlaces", "List all saved locations.", False),
     CommandDef(
-        "checkBlueprintLevel",
-        "Check if the level is complete and what blocks still need to be placed for the blueprint",
-        False,
-        {"levelNum": ParamDef("int", "The level number to check.")},
-    ),
-    CommandDef("checkBlueprint", "Check what blocks still need to be placed for the blueprint", False),
-    CommandDef("getBlueprint", "Get the blueprint for the building", False),
-    CommandDef(
-        "getBlueprintLevel",
-        "Get the blueprint for the building",
-        False,
-        {"levelNum": ParamDef("int", "The level number to check.")},
-    ),
-    CommandDef(
         "getCraftingPlan",
         "Provides a comprehensive crafting plan for a specified item. This includes a breakdown of required ingredients, the exact quantities needed, and an analysis of missing ingredients or extra items needed based on the bot's current inventory.",
         False,
         {
             "targetItem": ParamDef("str", "The item that we are trying to craft"),
-            "quantity": ParamDef("int", "The quantity of the item that we are trying to craft", optional=True),
+            "quantity": ParamDef("int", "The quantity of the item that we are trying to craft", optional=True, default=1),
         },
     ),
     CommandDef(

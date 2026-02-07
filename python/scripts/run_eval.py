@@ -51,6 +51,15 @@ async def run_single_task(
         await bridge.connect()
         await bridge.register_as_brain(agent_name, mode="agent")
 
+        # Set up initial inventory if specified
+        if inputs.initial_inventory:
+            logger.info("Setting up initial inventory for %s", agent_name)
+            await bridge.send_server_command(agent_name, f"/clear {agent_name}")
+            await asyncio.sleep(0.5)
+            for item, count in inputs.initial_inventory.items():
+                await bridge.send_server_command(agent_name, f"/give {agent_name} {item} {count}")
+                await asyncio.sleep(0.1)
+
         agent = MinecraftAgent(
             bridge, model, agent_name,
             blocked_commands=inputs.blocked_actions,

@@ -53,22 +53,32 @@ def build_json_schema(cmd: CommandDef) -> dict[str, Any]:
     return schema
 
 
-def format_command_text(name: str, kwargs: dict[str, Any], param_order: list[str]) -> str:
+def format_command_text(
+    name: str,
+    kwargs: dict[str, Any],
+    param_order: list[str],
+    param_defs: dict[str, ParamDef] | None = None,
+) -> str:
     """Reconstruct ``!goToPlayer("steve", 3.0)`` from name + kwargs.
 
     Args:
         name: Command name without ``!`` prefix (e.g. ``"goToPlayer"``).
         kwargs: Parameter values keyed by name.
         param_order: Ordered list of parameter names matching the JS definition.
+        param_defs: Optional param definitions, used to fill defaults for
+            optional params the LLM omitted.
 
     Returns:
         Formatted command string like ``!goToPlayer("steve", 3.0)``.
     """
     args: list[str] = []
     for param_name in param_order:
-        if param_name not in kwargs:
+        if param_name in kwargs:
+            value = kwargs[param_name]
+        elif param_defs and param_name in param_defs and param_defs[param_name].default is not None:
+            value = param_defs[param_name].default
+        else:
             continue
-        value = kwargs[param_name]
         if isinstance(value, str):
             args.append(json.dumps(value))  # adds quotes + escaping
         elif isinstance(value, bool):
@@ -97,9 +107,10 @@ def _make_tool_fn(
     """Create the async function that PydanticAI will call for this tool."""
     param_order = list(cmd.params.keys())
     cmd_name = cmd.name
+    cmd_params = cmd.params
 
     async def tool_fn(**kwargs: Any) -> str:
-        formatted = format_command_text(cmd_name, kwargs, param_order)
+        formatted = format_command_text(cmd_name, kwargs, param_order, cmd_params)
         logger.info("Executing tool %s → %s", cmd_name, formatted)
         result = await execute_fn(cmd_name, formatted)
         return result or "Command executed."

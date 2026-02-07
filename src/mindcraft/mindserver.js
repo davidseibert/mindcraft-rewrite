@@ -358,6 +358,19 @@ export function createMindServer(host_public = false, port = 8080) {
             }
         });
 
+        // Brain → Agent: execute a raw server command (e.g. /give, /clear)
+        socket.on('brain-server-command', (data) => {
+            const { agent_name } = data;
+            if (!agent_connections[agent_name]?.socket) return;
+            agent_connections[agent_name].socket.emit('brain-server-command', data);
+        });
+
+        // Agent → Brain: server command result
+        socket.on('brain-server-command-result', (data) => {
+            const brain = brain_connections[data.agent_name];
+            if (brain) brain.socket.emit('brain-server-command-result', data);
+        });
+
         // --- End brain bridge events ---
 
         socket.on('listen-to-agents', () => {

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import uuid
 from typing import Any, Callable, Coroutine
 
 import socketio
@@ -38,6 +39,7 @@ class MindcraftBridge:
         # Phase 2: pending request-response maps
         self._pending_build_prompts: dict[str, asyncio.Future[str]] = {}
         self._pending_execute_commands: dict[str, asyncio.Future[str | None]] = {}
+        self._pending_server_commands: dict[str, asyncio.Future[None]] = {}
         self._register_handlers()
 
     def _register_handlers(self) -> None:
@@ -120,6 +122,16 @@ class MindcraftBridge:
                 future.set_result(data.get("result"))
             else:
                 logger.warning("Received brain-execute-command-result for unknown id: %s", request_id)
+
+        # Server command result (e.g. /give, /clear)
+        @self.sio.on("brain-server-command-result")
+        async def on_brain_server_command_result(data: dict[str, Any]):
+            request_id = data.get("id")
+            future = self._pending_server_commands.pop(request_id, None)
+            if future and not future.done():
+                future.set_result(None)
+            else:
+                logger.warning("Received brain-server-command-result for unknown id: %s", request_id)
 
         # Phase 2: Self-prompter control from JS
         @self.sio.on("brain-self-prompt-start")
@@ -211,6 +223,25 @@ class MindcraftBridge:
             "agent_name": agent_name,
             "entries": [e.model_dump() for e in entries],
         })
+
+    async def send_server_command(
+        self, agent_name: str, command: str, timeout: float = 10.0
+    ) -> None:
+        """Send a raw server command (e.g. /give, /clear) via bot.chat()."""
+        request_id = uuid.uuid4().hex
+        loop = asyncio.get_event_loop()
+        future: asyncio.Future[None] = loop.create_future()
+        self._pending_server_commands[request_id] = future
+        await self.sio.emit("brain-server-command", {
+            "id": request_id,
+            "agent_name": agent_name,
+            "command": command,
+        })
+        try:
+            await asyncio.wait_for(future, timeout=timeout)
+        except asyncio.TimeoutError:
+            self._pending_server_commands.pop(request_id, None)
+            logger.warning("Server command timed out: %s", command)
 
     # --- Utility ---
 
