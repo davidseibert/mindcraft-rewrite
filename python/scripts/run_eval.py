@@ -112,17 +112,16 @@ async def run_single_task(
 
         # --- Inventory setup phase ---
         for agent_data in inputs.agents:
-            if agent_data.initial_inventory:
-                logger.info("Setting up inventory for %s", agent_data.name)
+            logger.info("Clearing inventory for %s", agent_data.name)
+            await bridge.send_server_command(
+                agent_data.name, f"/clear {agent_data.name}"
+            )
+            await asyncio.sleep(0.5)
+            for item, count in agent_data.initial_inventory.items():
                 await bridge.send_server_command(
-                    agent_data.name, f"/clear {agent_data.name}"
+                    agent_data.name, f"/give {agent_data.name} {item} {count}"
                 )
-                await asyncio.sleep(0.5)
-                for item, count in agent_data.initial_inventory.items():
-                    await bridge.send_server_command(
-                        agent_data.name, f"/give {agent_data.name} {item} {count}"
-                    )
-                    await asyncio.sleep(0.1)
+                await asyncio.sleep(0.1)
 
         # --- Execution phase ---
         # Set up embedding service + skill library

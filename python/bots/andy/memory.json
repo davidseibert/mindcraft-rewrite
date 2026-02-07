@@ -3,11 +3,11 @@
   "turns": [
     {
       "role": "user",
-      "content": "actually, please build a house"
+      "content": "wait, use newAction"
     },
     {
       "role": "assistant",
-      "content": "\\t"
+      "content": "\t"
     }
   ],
   "self_prompting_state": 0,

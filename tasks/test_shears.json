@@ -1,18 +1,22 @@
 {
-    "shears_2_agent": {
-        "goal": "Collaborate with the other bot to craft shears. You each have 1 iron ingot — one of you needs to give theirs to the other so they can craft.",
-        "conversation": "Let's work together to build shears. I have 1 iron ingot and you have 1 iron ingot. One of us should give our ingot to the other so they can craft shears.",
+    "deliver_item": {
+        "conversation": "Hey! I need an item from you. I'll tell you which one I need — please bring it to me.",
+        "goal": {
+            "0": "You need a gold_ingot. The other bot (randy) has three items: a diamond, a gold_ingot, and an emerald. Start a conversation with randy and ask them to bring you the gold_ingot. Once you receive it and have it in your inventory, call endGoal.",
+            "1": "You have a diamond, a gold_ingot, and an emerald. Wait for the other bot (andy) to start a conversation and tell you which item they need. Then go to them and give them that specific item. Once you've given it, call endGoal."
+        },
         "agent_count": 2,
         "initial_inventory": {
-            "0": {
-                "iron_ingot": 1
-            },
+            "0": {},
             "1": {
-                "iron_ingot": 1
+                "diamond": 1,
+                "gold_ingot": 1,
+                "emerald": 1
             }
         },
-        "target": "shears",
-        "number_of_target": 1,
+        "target": {
+            "gold_ingot": 1
+        },
         "type": "techtree",
         "timeout": 120
     }

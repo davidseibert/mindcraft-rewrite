@@ -101,7 +101,7 @@ def _make_agent(mock_bridge, tmp_bots_dir=None, **kwargs):
     initial_focus = kwargs.get("initial_focus", DEFAULT_FOCUS)
 
     # Filter commands handled natively in Python (matches real __init__)
-    _python_native = {"newAction", "startConversation", "endConversation"}
+    _python_native = {"newAction", "startConversation", "endConversation", "endGoal"}
     commands_for_tools = [cmd for cmd in ALL_COMMANDS if cmd.name not in _python_native]
 
     # Build focus-based tools
@@ -158,6 +158,9 @@ def _make_agent(mock_bridge, tmp_bots_dir=None, **kwargs):
     convo_tools = agent._make_conversation_tools()
     agent._focused_tools["converse"] = agent._focused_tools["converse"] + convo_tools
 
+    # endGoal native tool
+    agent._end_goal_tool = agent._make_end_goal_tool()
+
     return agent
 
 
@@ -192,10 +195,13 @@ def test_agent_get_current_tools_includes_set_focus(mock_bridge):
 
 
 def test_agent_get_current_tools_count(mock_bridge):
-    """_get_current_tools returns focus tools + setFocus."""
+    """_get_current_tools returns focus tools + setFocus + endGoal."""
     agent = _make_agent(mock_bridge)
     tools = agent._get_current_tools()
-    expected_count = len(get_tools_for_focus(DEFAULT_FOCUS)) + 1  # +1 for setFocus
+    # get_tools_for_focus includes endGoal in core, but it's filtered out of
+    # JS-forwarded tools and re-added as a native tool alongside setFocus.
+    # So: (focus_count - 1 for endGoal) + 2 for setFocus + endGoal = focus_count + 1
+    expected_count = len(get_tools_for_focus(DEFAULT_FOCUS)) + 1
     assert len(tools) == expected_count
 
 
@@ -430,3 +436,27 @@ def test_agent_pause_resume_state(mock_bridge):
     """pause/resume self-prompting state flags work."""
     agent = _make_agent(mock_bridge)
     assert agent._self_prompt_paused is False
+
+
+def test_end_goal_tool_always_available(mock_bridge):
+    """endGoal tool appears in all focus areas."""
+    agent = _make_agent(mock_bridge)
+    for focus in FOCUS_AREAS:
+        agent._current_focus = focus
+        tools = agent._get_current_tools()
+        tool_names = {t.name for t in tools}
+        assert "endGoal" in tool_names, f"endGoal missing from focus '{focus}'"
+
+
+@pytest.mark.asyncio
+async def test_end_goal_stops_self_prompt(mock_bridge):
+    """endGoal tool sets _self_prompt_active to False."""
+    agent = _make_agent(mock_bridge)
+    agent._self_prompt_active = True
+    agent.goal = "mine diamonds"
+
+    # Call the endGoal tool's underlying function directly
+    result = await agent._end_goal_tool.function()
+    assert agent._self_prompt_active is False
+    assert agent.goal is None
+    assert "Stopping" in result

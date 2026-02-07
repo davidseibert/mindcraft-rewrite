@@ -89,7 +89,7 @@ class MinecraftAgent:
         self.skill_library = skill_library
 
         # Filter out commands handled as Python-native tools
-        _python_native = {"newAction", "startConversation", "endConversation"}
+        _python_native = {"newAction", "startConversation", "endConversation", "endGoal"}
         commands_for_tools = [cmd for cmd in ALL_COMMANDS if cmd.name not in _python_native]
 
         # Focus-based tool selection
@@ -155,14 +155,20 @@ class MinecraftAgent:
         convo_tools = self._make_conversation_tools()
         self._focused_tools["converse"] = self._focused_tools["converse"] + convo_tools
 
+        # endGoal — native tool that stops the Python self-prompt loop
+        self._end_goal_tool = self._make_end_goal_tool()
+
     async def init(self) -> None:
         """Initialize async components (e.g. skill library embeddings)."""
         if self.skill_library is not None:
             await self.skill_library.init()
 
     def _get_current_tools(self) -> list:
-        """Return the tool list for the current focus (+ setFocus meta-tool)."""
-        return self._focused_tools[self._current_focus] + [self._set_focus_tool]
+        """Return the tool list for the current focus (+ always-available meta-tools)."""
+        return self._focused_tools[self._current_focus] + [
+            self._set_focus_tool,
+            self._end_goal_tool,
+        ]
 
     async def handle_message(self, source: str, message: str) -> str:
         """Process an incoming message. Routes response via conversation manager or open chat."""
@@ -425,6 +431,29 @@ class MinecraftAgent:
                 json_schema=end_schema,
             ),
         ]
+
+    def _make_end_goal_tool(self) -> Tool:
+        """Build native ``endGoal`` tool that stops the Python self-prompt loop."""
+
+        async def end_goal() -> str:
+            """Call when you have accomplished your goal. Stops self-prompting and the current action."""
+            self._self_prompt_active = False
+            self.goal = None
+            logger.info("endGoal called — stopping self-prompt loop")
+            return "Goal ended. Stopping."
+
+        schema = {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        }
+
+        return Tool.from_schema(
+            function=end_goal,
+            name="endGoal",
+            description="Call when you have accomplished your goal. Stops self-prompting and the current action.",
+            json_schema=schema,
+        )
 
     def refresh_system_prompt(self) -> None:
         """Render the system prompt locally from the latest bridge state."""
