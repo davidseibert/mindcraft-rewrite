@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic_ai import Agent
 from pydantic_ai.messages import ModelResponse
+from pydantic_ai.usage import UsageLimits
 
 from mindcraft_brain.executor.task_tools import TASK_TOOL_SETS, build_all_task_tool_sets
 from mindcraft_brain.tools.tool_builder import ExecuteFn
@@ -155,7 +156,10 @@ class TaskExecutor:
 
         # Set up executor agent with fresh context
         tools = self._tool_sets[task_type]
+        # Each step gets its own Agent with a generous request limit
+        # (default 50 is too low for multi-step plans)
         agent = Agent(self.model)
+        usage_limits = UsageLimits(request_limit=max_turns + 5)
         system_prompt = self._render_prompt(task_type, target, count)
 
         turns_used = 0
@@ -184,12 +188,18 @@ class TaskExecutor:
                         agent.run(
                             prompt,
                             instructions=system_prompt,
+                            usage_limits=usage_limits,
                         ),
                         timeout=min(remaining, 60),
                     )
             except asyncio.TimeoutError:
                 logger.warning("[executor] LLM call timed out for %s %s", task_type, target)
                 break
+            except Exception as exc:
+                if "request_limit" in str(exc):
+                    logger.warning("[executor] Request limit reached for %s %s: %s", task_type, target, exc)
+                    break
+                raise
 
             turns_used += 1
 

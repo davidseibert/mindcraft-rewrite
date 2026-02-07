@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from pydantic_ai import Agent, Tool
 from pydantic_ai.messages import ModelResponse
+from pydantic_ai.usage import UsageLimits
 
 from mindcraft_brain.history.conversation import ConversationHistory
 from mindcraft_brain.history.memory_bank import MemoryBank
@@ -363,12 +364,18 @@ class MinecraftAgent:
                                 prompt,
                                 message_history=self.conversation.messages,
                                 instructions=self._system_prompt,
+                                usage_limits=UsageLimits(request_limit=200),
                             ),
                             timeout=min(remaining, 120),
                         )
                 except asyncio.TimeoutError:
                     logger.warning("Agent run timed out")
                     break
+                except Exception as exc:
+                    if "request_limit" in str(exc):
+                        logger.warning("Request limit reached: %s", exc)
+                        break
+                    raise
 
                 await self.conversation.update_from_result(result.all_messages())
                 output = result.output
@@ -457,6 +464,7 @@ class MinecraftAgent:
                         prompt,
                         message_history=self.conversation.messages,
                         instructions=self._system_prompt,
+                        usage_limits=UsageLimits(request_limit=200),
                     )
                 await self.conversation.update_from_result(result.all_messages())
 
