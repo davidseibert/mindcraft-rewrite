@@ -83,6 +83,7 @@ class MinecraftAgent:
         self.goal: str | None = None
         self._self_prompt_task: asyncio.Task[None] | None = None
         self._self_prompt_active = False
+        self._deadline: float | None = None
 
     async def handle_message(self, source: str, message: str) -> str:
         """Process an incoming message. Returns the agent's text response."""
@@ -111,13 +112,13 @@ class MinecraftAgent:
         """
         self.goal = goal
         self._self_prompt_active = True
+        self._deadline = asyncio.get_event_loop().time() + timeout
         used_command = False
         no_command_count = 0
 
         try:
-            end_time = asyncio.get_event_loop().time() + timeout
             while self._self_prompt_active:
-                remaining = end_time - asyncio.get_event_loop().time()
+                remaining = self._deadline - asyncio.get_event_loop().time()
                 if remaining <= 0:
                     logger.info("Task timed out after %.0fs", timeout)
                     break
@@ -165,6 +166,7 @@ class MinecraftAgent:
 
         finally:
             self._self_prompt_active = False
+            self._deadline = None
             self.goal = None
 
         return used_command
@@ -240,6 +242,14 @@ class MinecraftAgent:
 
     async def _execute_command(self, command_name: str, formatted_text: str) -> str | None:
         """Send a command to JS via bridge, await result."""
+        # Respect task deadline if set, otherwise use 120s default
+        cmd_timeout = 120.0
+        if self._deadline is not None:
+            remaining = self._deadline - asyncio.get_event_loop().time()
+            if remaining <= 0:
+                return "Task timed out."
+            cmd_timeout = min(cmd_timeout, remaining)
+
         request_id = str(uuid4())
         future: asyncio.Future[str | None] = asyncio.get_event_loop().create_future()
         self.bridge._pending_execute_commands[request_id] = future
@@ -255,7 +265,12 @@ class MinecraftAgent:
             },
         )
 
-        return await asyncio.wait_for(future, timeout=120.0)
+        try:
+            return await asyncio.wait_for(future, timeout=cmd_timeout)
+        except asyncio.TimeoutError:
+            self.bridge._pending_execute_commands.pop(request_id, None)
+            logger.warning("Command %s timed out after %.0fs", command_name, cmd_timeout)
+            return f"Command timed out after {cmd_timeout:.0f}s."
 
     async def _request_build_prompt(self) -> str:
         """Ask JS to build the system prompt via brain-build-prompt round-trip."""

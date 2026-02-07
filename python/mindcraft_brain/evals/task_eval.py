@@ -94,6 +94,11 @@ def load_task_dataset(task_json_path: str | Path) -> Dataset[TaskInputs, TaskOut
             logger.debug("Skipping debug task: %s", task_id)
             continue
 
+        # Skip multi-agent tasks (eval runs a single agent)
+        if task_def.get("agent_count", 1) > 1:
+            logger.debug("Skipping multi-agent task: %s", task_id)
+            continue
+
         # Extract goal (may be string or dict for multi-agent)
         goal = task_def.get("goal", "")
         if isinstance(goal, dict):

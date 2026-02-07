@@ -52,6 +52,7 @@ def _make_agent(mock_bridge, **kwargs):
     agent.goal = None
     agent._self_prompt_task = None
     agent._self_prompt_active = False
+    agent._deadline = None
     return agent
 
 

@@ -68,11 +68,15 @@ async def run_single_task(
         # Build system prompt
         await agent.refresh_system_prompt()
 
-        # Run the task
-        used_command = await agent.run_task(
-            goal=inputs.goal,
-            timeout=inputs.timeout,
-        )
+        # Run the task (hard outer timeout as safety net)
+        try:
+            used_command = await asyncio.wait_for(
+                agent.run_task(goal=inputs.goal, timeout=inputs.timeout),
+                timeout=inputs.timeout + 30,
+            )
+        except asyncio.TimeoutError:
+            logger.warning("Hard timeout reached for task (%.0fs + 30s buffer)", inputs.timeout)
+            used_command = False
 
         # Get final state
         states = bridge.agent_states
