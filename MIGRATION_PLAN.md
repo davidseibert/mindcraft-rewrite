@@ -55,6 +55,22 @@
 - Bridge: `execute_code()` sends to JS SES sandbox, returns `CodeExecutionResult`
 - `newAction` tool in `control` focus when coding enabled, absent otherwise
 
+### Phase 7b — Bot Response Decision ✅
+- `bot_responder.py` — `should_respond_to_bot()` LLM call using `_default.json` `bot_responder` template
+- Template with `$NAME`, `$ACTION`, `$TO_SUMMARIZE` placeholders → PydanticAI agent returns "respond" or "ignore"
+- Defaults to "respond" on error (fail-open for conversation flow)
+
+### Phase 7c — Vision (`promptVision`) ✅
+- `VisionInterpreter` in `python/mindcraft_brain/vision/interpreter.py` — PydanticAI multimodal agent
+- `VISION_ANALYSIS_TEMPLATE` ported from `_default.json` `image_analysis` field
+- Bridge: `capture_vision()` + `brain-vision-capture` / `brain-vision-capture-result` round-trip
+- JS `mindserver_proxy.js`: handler does `bot.lookAt()` + `camera.capture()` + base64 encode + center block
+- `lookAtPlayer` / `lookAtPosition` become Python-native tools when `allow_vision=True`
+- Vision tools available in all focus areas when enabled (matches JS behavior)
+- `--allow-vision` CLI flag in `run_brain.py` and `run_eval.py` — single source of truth (injects `allow_vision: true` into JS create-agent settings)
+- 348 unit tests passing (+8 new vision interpreter tests)
+- What stays in JS: Screenshot capture via mineflayer viewer Camera
+
 ### Phase 8 — Agent Lifecycle ✅
 - `main.js`: headless startup by default (empty `profiles` array), MindServer only
 - `mindserver.js`: auto-destroy agent on brain disconnect when mode is `agent`
@@ -62,11 +78,6 @@
 - `run_brain.py`: `--profile` flag loads profile JSON, creates agent via MindServer, destroys in `finally` block
 - `init_message: ""` suppresses JS auto-message; `load_memory: False` prevents JS memory load
 - Double-destroy safe: both Python `finally` and MindServer disconnect handler may fire; second is no-op
-
-### Phase 7b — Bot Response Decision ✅
-- `bot_responder.py` — `should_respond_to_bot()` LLM call using `_default.json` `bot_responder` template
-- Template with `$NAME`, `$ACTION`, `$TO_SUMMARIZE` placeholders → PydanticAI agent returns "respond" or "ignore"
-- Defaults to "respond" on error (fail-open for conversation flow)
 
 ### Phase 9 — Conversation Manager ✅
 - `ConversationManager` in `python/mindcraft_brain/conversation/manager.py` — per-agent conversation state machine
@@ -95,28 +106,17 @@
 - `UsageLimits(request_limit=200)` on all self-prompt loops (PydanticAI default 50 was too low)
 - `run_eval.py` uses executor by default; `run_brain.py` has `--use-executor` flag
 
-### Test count: 338 unit tests passing
+### Infrastructure Improvements ✅
+- **Pydantic AI Gateway**: All scripts default to `gateway/` model prefix (e.g. `gateway/openai:gpt-4.1-nano`)
+- **Logfire instrumentation**: `logfire.instrument_pydantic_ai(include_binary_content=True)` in all scripts (must be called before pydantic-ai imports)
+- **JS no longer needs API keys**: `main.js` sets dummy `OPENAI_API_KEY` if not present — JS model adapters are constructed but never called in `agent` mode
+- **JS server runs without Doppler**: `node main.js` (no `doppler run` needed)
+
+### Test count: 348 unit tests passing
 
 ---
 
 ## Remaining Phases
-
-### Phase 7c — Vision (`promptVision`) ✅
-
-**Goal:** Move vision analysis to Python.
-
-- `VisionInterpreter` in `python/mindcraft_brain/vision/interpreter.py` — PydanticAI multimodal agent
-- `VISION_ANALYSIS_TEMPLATE` ported from `_default.json` `image_analysis` field
-- Bridge: `capture_vision()` + `brain-vision-capture` / `brain-vision-capture-result` round-trip
-- JS `mindserver_proxy.js`: handler does `bot.lookAt()` + `camera.capture()` + base64 encode + center block
-- `lookAtPlayer` / `lookAtPosition` become Python-native tools when `allow_vision=True`
-- Added to `converse` focus (lookAtPlayer) and `build` focus (lookAtPosition)
-- `--allow-vision` CLI flag in `run_brain.py`
-- 348 unit tests passing (+8 new vision interpreter tests)
-
-#### What stays in JS: Screenshot capture via mineflayer viewer Camera.
-
----
 
 ### Phase 11 — Cleanup & Thin JS
 
@@ -129,6 +129,7 @@
 - Remove Phase 1 ("prompt") and Phase 2 ("agentic") brain modes — only "agent" mode remains
 - Remove `handleMessage()` JS fallback loop — if Python brain is not connected, the agent simply doesn't work
 - Clean up `mindserver_proxy.js` — remove obsolete events
+- Remove dummy API key workaround from `main.js` (no model adapters to construct)
 
 ---
 
@@ -150,8 +151,13 @@
 │  └─────┬─────┘  └───────┬───────┘   │
 │        │                │           │
 │  ┌─────┴─────┐  ┌───────┴───────┐   │
-│  │ Embeddings│  │ NPC Planner   │   │
-│  │ & Examples│  │ (goals, deps) │   │
+│  │ Embeddings│  │ Executor &    │   │
+│  │ & Skills  │  │ Planner       │   │
+│  └─────┬─────┘  └───────┬───────┘   │
+│        │                │           │
+│  ┌─────┴─────┐  ┌───────┴───────┐   │
+│  │ CodeGen   │  │ Vision        │   │
+│  │           │  │ Interpreter   │   │
 │  └─────┬─────┘  └───────┬───────┘   │
 │        └────────┬───────┘           │
 │                 │                   │
@@ -189,31 +195,24 @@
 
 ---
 
-## Suggested Order of Work
-
-**Recommended next steps:**
-1. **Phase 7c** (Vision) — move to Python so JS cleanup doesn't miss anything
-2. **Phase 11** (Cleanup) — satisfying deletion
-
----
-
 ## Running the Project
 
 ```bash
-# JS side (MindServer only, headless — no agents spawned)
-doppler run -- node main.js
-
-# JS side (with a profile, old JS-only mode)
-doppler run -- node main.js --profiles ./andy.json
+# JS side (MindServer only, headless — no agents spawned, no API keys needed)
+node main.js
 
 # Python brain (creates + destroys agent automatically)
 cd python && doppler run -- uv run python scripts/run_brain.py --profile ../andy.json
 
-# Python brain (legacy: expects agent already exists)
-cd python && doppler run -- uv run python scripts/run_brain.py --agent andy --mode agent
+# Python brain with vision
+cd python && doppler run -- uv run python scripts/run_brain.py --profile ../andy.json --allow-vision
+
+# Python brain with specific model via gateway
+cd python && doppler run -- uv run python scripts/run_brain.py --profile ../andy.json --model gateway/openai:gpt-4o
 
 # Python evals
 cd python && doppler run -- uv run python scripts/run_eval.py --task_path ../tasks/example_tasks.json
+cd python && doppler run -- uv run python scripts/run_shears_eval.py --model gateway/openai:gpt-4o-mini
 
 # Tests
 cd python && uv run python -m pytest
