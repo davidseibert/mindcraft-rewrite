@@ -140,11 +140,23 @@ export function createMindServer(host_public = false, port = 8080) {
             // Clean up brain connections for this socket
             for (const agentName in brain_connections) {
                 if (brain_connections[agentName].socket === socket) {
-                    console.log(`Brain disconnected for agent: ${agentName}`);
+                    const disconnectedMode = brain_connections[agentName].mode;
+                    console.log(`Brain disconnected for agent: ${agentName} (mode=${disconnectedMode})`);
                     delete brain_connections[agentName];
-                    // Notify the agent process that brain disconnected
-                    if (agent_connections[agentName]?.socket) {
-                        agent_connections[agentName].socket.emit('brain-status', { connected: false, mode: null });
+
+                    if (disconnectedMode === 'agent') {
+                        // In agent mode, Python owns the lifecycle — auto-destroy the agent
+                        console.log(`Auto-destroying agent ${agentName} (Python brain disconnected)`);
+                        if (agent_connections[agentName]) {
+                            mindcraft.destroyAgent(agentName);
+                            delete agent_connections[agentName];
+                        }
+                        agentsStatusUpdate();
+                    } else {
+                        // In prompt/agentic modes, just notify the agent so JS can fall back
+                        if (agent_connections[agentName]?.socket) {
+                            agent_connections[agentName].socket.emit('brain-status', { connected: false, mode: null });
+                        }
                     }
                 }
             }

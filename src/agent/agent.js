@@ -331,8 +331,12 @@ export class Agent {
                 this.history.save();
                 return result.used_command;
             } catch (error) {
+                if (brainMode === 'agent') {
+                    console.warn('Brain handle-message failed in agent mode (no JS fallback):', error.message);
+                    return false;
+                }
                 console.warn('Brain handle-message failed, falling back to JS:', error.message);
-                // Fall through to JS handling
+                // Fall through to JS handling (prompt/agentic modes only)
             }
         }
 

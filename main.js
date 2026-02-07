@@ -65,8 +65,12 @@ if (process.env.LOG_ALL) {
 
 Mindcraft.init(true, settings.mindserver_port, settings.auto_open_ui);
 
-for (let profile of settings.profiles) {
-    const profile_json = JSON.parse(readFileSync(profile, 'utf8'));
-    settings.profile = profile_json;
-    Mindcraft.createAgent(settings);
+if (settings.profiles.length === 0) {
+    console.log('No profiles specified. MindServer running, waiting for brain connections...');
+} else {
+    for (let profile of settings.profiles) {
+        const profile_json = JSON.parse(readFileSync(profile, 'utf8'));
+        settings.profile = profile_json;
+        Mindcraft.createAgent(settings);
+    }
 }

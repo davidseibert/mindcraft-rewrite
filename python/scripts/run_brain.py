@@ -2,15 +2,16 @@
 
 Usage:
     cd python && doppler run -- uv run python scripts/run_brain.py
-    cd python && doppler run -- uv run python scripts/run_brain.py --agent andy --model openai:gpt-4.1-nano
+    cd python && doppler run -- uv run python scripts/run_brain.py --profile ../andy.json --model openai:gpt-4.1-nano
     cd python && doppler run -- uv run python scripts/run_brain.py --agent andy --mode prompt  # Phase 1 only
-    cd python && doppler run -- uv run python scripts/run_brain.py --agent andy --mode agent   # Phase 3 native tools
+    cd python && doppler run -- uv run python scripts/run_brain.py --agent andy --mode agent   # Phase 3 (legacy, pre-Phase 8)
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 
 from mindcraft_brain.brain.pydantic_brain import PydanticAIBrain
@@ -38,6 +39,7 @@ async def main(
     allow_coding: bool = False,
     code_timeout: float = -1,
     relevant_docs: int = 5,
+    profile_path: str | None = None,
 ) -> None:
     bridge = MindcraftBridge(server_url=server_url)
 
@@ -47,8 +49,26 @@ async def main(
         from mindcraft_brain.embeddings.service import EmbeddingService
         from mindcraft_brain.embeddings.skill_library import SkillLibrary
 
+        # Phase 8: Python owns the agent lifecycle
+        # Load profile JSON and derive agent name
+        if profile_path:
+            with open(profile_path) as f:
+                profile = json.load(f)
+            agent_name = profile["name"]
+            logger.info("Loaded profile from %s (agent=%s)", profile_path, agent_name)
+        else:
+            profile = None
+            logger.info("No --profile specified, expecting agent '%s' to already exist", agent_name)
+
         logger.info("Connecting to MindServer at %s ...", server_url)
         await bridge.connect()
+
+        # If we have a profile, create the agent (Python owns lifecycle)
+        if profile:
+            logger.info("Creating agent %s via MindServer...", agent_name)
+            await bridge.create_agent({"profile": profile, "init_message": "", "load_memory": False})
+            logger.info("Waiting for agent %s to be in game...", agent_name)
+            await bridge.wait_for_agent_in_game(agent_name)
 
         logger.info("Registering as brain for agent: %s (mode=%s)", agent_name, mode)
         await bridge.register_as_brain(agent_name, mode=mode)
@@ -100,8 +120,24 @@ async def main(
 
         bridge.set_self_prompt_handler(self_prompt_control)
 
+        logger.info("Brain running (model=%s, mode=%s). Press Ctrl+C to stop.", model, mode)
+
+        try:
+            await bridge.sio.wait()
+        except asyncio.CancelledError:
+            pass
+        finally:
+            logger.info("Shutting down brain...")
+            if profile:
+                # Python created the agent, so destroy it on shutdown
+                try:
+                    await bridge.destroy_agent(agent_name)
+                except Exception:
+                    logger.warning("Failed to destroy agent %s", agent_name, exc_info=True)
+            await bridge.disconnect()
+
     else:
-        # Phase 1/2: JS-driven modes
+        # Phase 1/2: JS-driven modes (prompt, agentic)
         brain = PydanticAIBrain(model=model)
 
         # Phase 1 handler (still used for backward compat in "prompt" mode)
@@ -145,20 +181,22 @@ async def main(
         logger.info("Registering as brain for agent: %s (mode=%s)", agent_name, mode)
         await bridge.register_as_brain(agent_name, mode=mode)
 
-    logger.info("Brain running (model=%s, mode=%s). Press Ctrl+C to stop.", model, mode)
+        logger.info("Brain running (model=%s, mode=%s). Press Ctrl+C to stop.", model, mode)
 
-    try:
-        await bridge.sio.wait()
-    except asyncio.CancelledError:
-        pass
-    finally:
-        logger.info("Shutting down brain...")
-        await bridge.disconnect()
+        try:
+            await bridge.sio.wait()
+        except asyncio.CancelledError:
+            pass
+        finally:
+            logger.info("Shutting down brain...")
+            await bridge.disconnect()
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run PydanticAI brain for Mindcraft")
-    parser.add_argument("--agent", default="andy", help="Agent name (default: andy)")
+    parser.add_argument("--agent", default="andy", help="Agent name (default: andy, overridden by --profile)")
+    parser.add_argument("--profile", default=None,
+                        help="Path to profile JSON (agent mode: creates/destroys agent automatically)")
     parser.add_argument("--model", default="openai:gpt-4.1-nano", help="PydanticAI model string")
     parser.add_argument("--server", default="http://localhost:8080", help="MindServer URL")
     parser.add_argument("--mode", default="agent", choices=["prompt", "agentic", "agent"],
@@ -183,6 +221,7 @@ if __name__ == "__main__":
             args.agent, args.model, args.server, args.mode,
             args.bots_dir, args.load_mem, args.focus, args.embedding_model,
             args.allow_coding, args.code_timeout, args.relevant_docs,
+            args.profile,
         ))
     except KeyboardInterrupt:
         logger.info("Brain stopped by user.")
