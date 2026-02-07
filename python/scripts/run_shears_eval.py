@@ -51,13 +51,13 @@ async def main(model: str) -> None:
     used_command = await agent.run_task(goal, timeout=TIMEOUT)
 
     logfire.info("=" * 60)
-    logfire.info("RESULT: used_command={used_command}", used_comman=used_command)
+    logfire.info("RESULT: used_command={used_command}", used_command=used_command)
 
     # Check inventory via bridge state
     if AGENT_NAME in bridge.agent_states:
         state = bridge.agent_states[AGENT_NAME]
         if hasattr(state, "inventory") and state.inventory:
-            inv = {item.name: item.count for item in state.inventory if item.count > 0}
+            inv = {k: v for k, v in state.inventory.counts.items() if v > 0}
             logfire.info("INVENTORY: {inv}", inv=inv)
             if "shears" in inv:
                 logfire.info("SUCCESS — shears crafted!")

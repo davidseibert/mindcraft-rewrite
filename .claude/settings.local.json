@@ -3,7 +3,11 @@
     "allow": [
       "Bash(npm install:*)",
       "Bash(doppler:*)",
-      "Bash(uv sync:*)"
+      "Bash(uv sync:*)",
+      "WebSearch",
+      "WebFetch(domain:ai.pydantic.dev)",
+      "Bash(.venvScriptspython.exe -c \"import pydantic_ai; print\\(pydantic_ai.__version__\\)\")",
+      "Bash(uv run python:*)"
     ]
   }
 }
