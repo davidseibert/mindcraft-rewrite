@@ -40,6 +40,7 @@ async def main(
     code_timeout: float = -1,
     relevant_docs: int = 5,
     profile_path: str | None = None,
+    use_executor: bool = False,
 ) -> None:
     bridge = MindcraftBridge(server_url=server_url)
 
@@ -84,6 +85,7 @@ async def main(
             allow_insecure_coding=allow_coding,
             code_timeout_mins=code_timeout,
             relevant_docs_count=relevant_docs,
+            use_executor=use_executor,
         )
 
         if load_mem:
@@ -222,6 +224,8 @@ if __name__ == "__main__":
                         help="Code execution timeout in minutes (-1 for default 5min)")
     parser.add_argument("--relevant-docs", type=int, default=5,
                         help="Number of relevant skill docs for coding prompt (default: 5)")
+    parser.add_argument("--use-executor", action="store_true",
+                        help="Enable executor sub-agent system for structured task execution")
     args = parser.parse_args()
 
     try:
@@ -229,7 +233,7 @@ if __name__ == "__main__":
             args.agent, args.model, args.server, args.mode,
             args.bots_dir, args.load_mem, args.focus, args.embedding_model,
             args.allow_coding, args.code_timeout, args.relevant_docs,
-            args.profile,
+            args.profile, args.use_executor,
         ))
     except KeyboardInterrupt:
         logger.info("Brain stopped by user.")

@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from mindcraft_brain.bridge.client import MindcraftBridge
     from mindcraft_brain.codegen.code_generator import CodeGenerator
     from mindcraft_brain.embeddings.skill_library import SkillLibrary
+    from mindcraft_brain.executor.executor import TaskExecutor
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +83,7 @@ class MinecraftAgent:
         allow_insecure_coding: bool = False,
         code_timeout_mins: float = -1,
         relevant_docs_count: int = 5,
+        use_executor: bool = False,
     ) -> None:
         self.bridge = bridge
         self.agent_name = agent_name
@@ -158,6 +160,18 @@ class MinecraftAgent:
         # endGoal — native tool that stops the Python self-prompt loop
         self._end_goal_tool = self._make_end_goal_tool()
 
+        # Executor sub-agent system
+        self.executor: TaskExecutor | None = None
+        if use_executor:
+            from mindcraft_brain.executor.executor import TaskExecutor as TE
+            self.executor = TE(
+                bridge=bridge,
+                model=model,
+                agent_name=agent_name,
+                execute_fn=self._execute_command,
+                blocked_commands=blocked_commands,
+            )
+
     async def init(self) -> None:
         """Initialize async components (e.g. skill library embeddings)."""
         if self.skill_library is not None:
@@ -205,6 +219,119 @@ class MinecraftAgent:
 
     async def run_task(self, goal: str, timeout: float = 300) -> bool:
         """Run autonomously toward a goal. For evals.
+
+        If executor is enabled and the goal matches a known recipe, uses
+        the planned executor path. Otherwise falls back to the flat loop.
+
+        Returns True if the agent used at least one command.
+        """
+        if self.executor is not None:
+            planned = await self._try_planned_execution(goal, timeout)
+            if planned is not None:
+                return planned
+
+        return await self._flat_run_task(goal, timeout)
+
+    async def _try_planned_execution(self, goal: str, timeout: float) -> bool | None:
+        """Try to execute a goal using the deterministic planner + executor.
+
+        Returns True/False if a plan was found and executed, or None if
+        no plan was found (caller should fall back to flat loop).
+        """
+        from mindcraft_brain.executor.planner import KNOWN_RECIPES, make_plan
+
+        target = self._extract_target_from_goal(goal)
+        if target is None:
+            logger.info("[executor] No known recipe matches goal: %s", goal[:80])
+            return None
+
+        # Get current inventory from bridge
+        state = self.bridge.agent_states.get(self.agent_name)
+        current_inv = {}
+        if state and state.inventory:
+            current_inv = dict(state.inventory.counts)
+
+        plan = make_plan(target, count=1, current_inventory=current_inv)
+        if plan is None:
+            return None
+
+        if not plan:
+            logger.info("[executor] Plan is empty — inventory already satisfies %s", target)
+            return True
+
+        logger.info(
+            "[executor] Plan for %s: %d steps",
+            target, len(plan),
+        )
+        for i, step in enumerate(plan):
+            logger.info(
+                "[executor]   Step %d/%d: %s %d %s",
+                i + 1, len(plan), step.task_type, step.count, step.target,
+            )
+
+        used_command = False
+        deadline = asyncio.get_event_loop().time() + timeout
+
+        for i, step in enumerate(plan):
+            remaining = deadline - asyncio.get_event_loop().time()
+            if remaining <= 0:
+                logger.info("[executor] Overall timeout reached at step %d", i + 1)
+                break
+
+            step_timeout = min(remaining, step.max_turns * 10.0)
+            logger.info(
+                "[executor] Executing step %d/%d: %s %d %s (timeout=%.0fs)",
+                i + 1, len(plan), step.task_type, step.count, step.target, step_timeout,
+            )
+
+            assert self.executor is not None
+            result = await self.executor.execute(
+                task_type=step.task_type,
+                target=step.target,
+                count=step.count,
+                max_turns=step.max_turns,
+                timeout=step_timeout,
+            )
+
+            if result.turns_used > 0:
+                used_command = True
+
+            if not result.success:
+                logger.warning(
+                    "[executor] Step %d failed: %s %d %s — %s",
+                    i + 1, step.task_type, step.count, step.target,
+                    result.failure_reason,
+                )
+                # Fall back to flat loop for the overall goal
+                logger.info("[executor] Falling back to flat loop for: %s", goal[:80])
+                flat_result = await self._flat_run_task(goal, max(remaining, 30))
+                return used_command or flat_result
+
+            logger.info(
+                "[executor] Step %d complete: %s %d/%d %s in %d turns",
+                i + 1, step.task_type, result.achieved_count,
+                step.count, step.target, result.turns_used,
+            )
+
+        return used_command
+
+    @staticmethod
+    def _extract_target_from_goal(goal: str) -> str | None:
+        """Extract a known recipe target from a goal string.
+
+        Simple substring match against KNOWN_RECIPES keys.
+        """
+        from mindcraft_brain.executor.planner import KNOWN_RECIPES
+
+        goal_lower = goal.lower()
+        # Try longest match first to prefer "stone_pickaxe" over "pickaxe"
+        for target in sorted(KNOWN_RECIPES, key=len, reverse=True):
+            if target.replace("_", " ") in goal_lower or target in goal_lower:
+                return target
+        return None
+
+    async def _flat_run_task(self, goal: str, timeout: float = 300) -> bool:
+        """Original flat self-prompt loop for goal pursuit.
 
         Returns True if the agent used at least one command.
         """

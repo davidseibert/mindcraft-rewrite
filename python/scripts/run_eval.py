@@ -142,6 +142,7 @@ async def run_single_task(
                 blocked_commands=agent_data.blocked_actions,
                 skill_library=skill_library,
                 allow_insecure_coding=True,
+                use_executor=True,
             )
             agent.refresh_system_prompt()
             minecraft_agents.append(agent)
