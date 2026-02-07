@@ -51,7 +51,18 @@ class MindServerProxy {
         });
 
         this.socket.on('chat-message', (agentName, json) => {
-            convoManager.receiveFromBot(agentName, json);
+            if (this._brainMode === 'agent') {
+                // Phase 9: forward bot-to-bot chat to Python brain
+                this.socket.emit('brain-bot-chat', {
+                    agent_name: this.name,
+                    sender: agentName,
+                    message: json.message,
+                    start: json.start || false,
+                    end: json.end || false,
+                });
+            } else {
+                convoManager.receiveFromBot(agentName, json);
+            }
         });
 
         this.socket.on('agents-status', (agents) => {
@@ -248,7 +259,12 @@ class MindServerProxy {
 
         // Phase 2: Brain sends chat output
         this.socket.on('brain-chat-output', (data) => {
-            this.agent.routeResponse(data.source, data.message);
+            if (this._brainMode === 'agent') {
+                // Phase 9: Python owns conversation routing — just open chat
+                this.agent.openChat(data.message);
+            } else {
+                this.agent.routeResponse(data.source, data.message);
+            }
         });
 
         // Phase 2: Brain syncs history entries

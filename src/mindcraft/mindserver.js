@@ -399,6 +399,26 @@ export function createMindServer(host_public = false, port = 8080) {
             if (brain) brain.socket.emit('brain-server-command-result', data);
         });
 
+        // Phase 9: Agent → Brain: forward incoming bot-to-bot chat
+        socket.on('brain-bot-chat', (data) => {
+            const brain = brain_connections[data.agent_name];
+            if (brain) {
+                brain.socket.emit('brain-bot-chat', data);
+            }
+        });
+
+        // Phase 9: Brain → target Agent: send bot-to-bot message
+        socket.on('brain-send-bot-chat', (data) => {
+            const target = agent_connections[data.target];
+            if (target?.socket) {
+                target.socket.emit('chat-message', data.agent_name, {
+                    message: data.message,
+                    start: data.start || false,
+                    end: data.end || false,
+                });
+            }
+        });
+
         // --- End brain bridge events ---
 
         socket.on('listen-to-agents', () => {

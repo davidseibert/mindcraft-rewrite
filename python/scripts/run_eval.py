@@ -136,6 +136,7 @@ async def run_single_task(
         )
 
         minecraft_agents: list[MinecraftAgent] = []
+        agents_by_name: dict[str, MinecraftAgent] = {}
         for agent_data in inputs.agents:
             agent = MinecraftAgent(
                 bridge, model, agent_data.name,
@@ -145,6 +146,19 @@ async def run_single_task(
             )
             agent.refresh_system_prompt()
             minecraft_agents.append(agent)
+            agents_by_name[agent_data.name] = agent
+
+        # Wire up bot-to-bot chat handler (routes to correct agent's ConversationManager)
+        async def bot_chat_handler(
+            agent_name: str, sender: str, message: str, start: bool, end: bool
+        ) -> None:
+            mc = agents_by_name.get(agent_name)
+            if mc:
+                await mc.convo_manager.receive_from_bot(sender, message, start, end)
+            else:
+                logger.warning("bot-chat for unknown agent: %s", agent_name)
+
+        bridge.set_bot_chat_handler(bot_chat_handler)
 
         # Build goals: if there's a conversation, prepend it to agent 0's goal
         goals: list[str] = []

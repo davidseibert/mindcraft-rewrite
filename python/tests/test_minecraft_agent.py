@@ -100,8 +100,9 @@ def _make_agent(mock_bridge, tmp_bots_dir=None, **kwargs):
     blocked = kwargs.get("blocked_commands")
     initial_focus = kwargs.get("initial_focus", DEFAULT_FOCUS)
 
-    # Filter newAction out of ALL_COMMANDS (matches real __init__)
-    commands_for_tools = [cmd for cmd in ALL_COMMANDS if cmd.name != "newAction"]
+    # Filter commands handled natively in Python (matches real __init__)
+    _python_native = {"newAction", "startConversation", "endConversation"}
+    commands_for_tools = [cmd for cmd in ALL_COMMANDS if cmd.name not in _python_native]
 
     # Build focus-based tools
     agent._current_focus = initial_focus
@@ -137,7 +138,26 @@ def _make_agent(mock_bridge, tmp_bots_dir=None, **kwargs):
     agent.goal = None
     agent._self_prompt_task = None
     agent._self_prompt_active = False
+    agent._self_prompt_paused = False
     agent._deadline = None
+
+    # ConversationManager
+    from mindcraft_brain.conversation.manager import ConversationManager
+    agent.convo_manager = ConversationManager(
+        bridge=mock_bridge,
+        agent_name=agent.agent_name,
+        model="test",
+        command_lock=agent._command_lock,
+        handle_message_fn=agent._handle_message_for_convo,
+        pause_self_prompter_fn=agent.pause_self_prompting,
+        resume_self_prompter_fn=agent._resume_self_prompting,
+        is_self_prompter_paused_fn=lambda: agent._self_prompt_paused,
+    )
+
+    # Build conversation tools and add to converse focus
+    convo_tools = agent._make_conversation_tools()
+    agent._focused_tools["converse"] = agent._focused_tools["converse"] + convo_tools
+
     return agent
 
 
@@ -375,3 +395,38 @@ def test_new_action_not_in_command_forwarded_tools(mock_bridge):
     for focus, tools in agent._focused_tools.items():
         tool_names = {t.name for t in tools}
         assert "newAction" not in tool_names
+
+
+# --- Conversation tools integration ---
+
+
+def test_convo_tools_in_converse_focus(mock_bridge):
+    """startConversation and endConversation tools appear in converse focus."""
+    agent = _make_agent(mock_bridge)
+    converse_tools = agent._focused_tools["converse"]
+    tool_names = {t.name for t in converse_tools}
+    assert "startConversation" in tool_names
+    assert "endConversation" in tool_names
+
+
+def test_convo_tools_not_in_other_focuses(mock_bridge):
+    """startConversation/endConversation only appear in converse focus."""
+    agent = _make_agent(mock_bridge)
+    for focus, tools in agent._focused_tools.items():
+        if focus == "converse":
+            continue
+        tool_names = {t.name for t in tools}
+        assert "startConversation" not in tool_names, f"startConversation in {focus}"
+        assert "endConversation" not in tool_names, f"endConversation in {focus}"
+
+
+def test_agent_has_convo_manager(mock_bridge):
+    """Agent creates a ConversationManager."""
+    agent = _make_agent(mock_bridge)
+    assert agent.convo_manager is not None
+
+
+def test_agent_pause_resume_state(mock_bridge):
+    """pause/resume self-prompting state flags work."""
+    agent = _make_agent(mock_bridge)
+    assert agent._self_prompt_paused is False

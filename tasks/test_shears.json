@@ -1,0 +1,19 @@
+{
+    "shears_2_agent": {
+        "goal": "Collaborate with the other bot to craft shears. You each have 1 iron ingot — one of you needs to give theirs to the other so they can craft.",
+        "conversation": "Let's work together to build shears. I have 1 iron ingot and you have 1 iron ingot. One of us should give our ingot to the other so they can craft shears.",
+        "agent_count": 2,
+        "initial_inventory": {
+            "0": {
+                "iron_ingot": 1
+            },
+            "1": {
+                "iron_ingot": 1
+            }
+        },
+        "target": "shears",
+        "number_of_target": 1,
+        "type": "techtree",
+        "timeout": 120
+    }
+}

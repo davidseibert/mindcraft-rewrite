@@ -18,6 +18,7 @@ from pydantic_ai.messages import ModelResponse
 from mindcraft_brain.history.conversation import ConversationHistory
 from mindcraft_brain.history.memory_bank import MemoryBank
 from mindcraft_brain.prompt.renderer import render_system_prompt
+from mindcraft_brain.conversation.manager import ConversationManager
 from mindcraft_brain.tools.commands import ALL_COMMANDS
 from mindcraft_brain.tools.focus import (
     DEFAULT_FOCUS,
@@ -87,8 +88,9 @@ class MinecraftAgent:
         self.model = model
         self.skill_library = skill_library
 
-        # Filter newAction out of ALL_COMMANDS — it's handled as a custom tool
-        commands_for_tools = [cmd for cmd in ALL_COMMANDS if cmd.name != "newAction"]
+        # Filter out commands handled as Python-native tools
+        _python_native = {"newAction", "startConversation", "endConversation"}
+        commands_for_tools = [cmd for cmd in ALL_COMMANDS if cmd.name not in _python_native]
 
         # Focus-based tool selection
         self._current_focus: str = initial_focus
@@ -134,7 +136,24 @@ class MinecraftAgent:
         self.goal: str | None = None
         self._self_prompt_task: asyncio.Task[None] | None = None
         self._self_prompt_active = False
+        self._self_prompt_paused = False
         self._deadline: float | None = None
+
+        # Bot-to-bot conversation manager
+        self.convo_manager = ConversationManager(
+            bridge=bridge,
+            agent_name=agent_name,
+            model=model,
+            command_lock=self._command_lock,
+            handle_message_fn=self._handle_message_for_convo,
+            pause_self_prompter_fn=self.pause_self_prompting,
+            resume_self_prompter_fn=self._resume_self_prompting,
+            is_self_prompter_paused_fn=lambda: self._self_prompt_paused,
+        )
+
+        # Build startConversation / endConversation native tools
+        convo_tools = self._make_conversation_tools()
+        self._focused_tools["converse"] = self._focused_tools["converse"] + convo_tools
 
     async def init(self) -> None:
         """Initialize async components (e.g. skill library embeddings)."""
@@ -146,7 +165,7 @@ class MinecraftAgent:
         return self._focused_tools[self._current_focus] + [self._set_focus_tool]
 
     async def handle_message(self, source: str, message: str) -> str:
-        """Process an incoming message. Returns the agent's text response."""
+        """Process an incoming message. Routes response via conversation manager or open chat."""
         logger.info("handle_message from %s: %s", source, message[:100])
 
         self.refresh_system_prompt()
@@ -161,15 +180,22 @@ class MinecraftAgent:
         # Update persistent history with all messages from this run
         await self.conversation.update_from_result(result.all_messages())
 
-        # Extract the text output to send as chat
+        # Extract the text output and route it
         output = result.output
         if output and output.strip():
-            await self.bridge.send_chat_output(self.agent_name, output, source)
+            await self.route_response(source, output)
 
         # Persist to disk
         self.conversation.save()
 
         return output
+
+    async def route_response(self, source: str, message: str) -> None:
+        """Route a response — to the bot if in conversation, else open chat."""
+        if self.convo_manager.is_other_agent(source) and self.convo_manager.in_conversation(source):
+            await self.convo_manager.send_to_bot(source, message)
+        else:
+            await self.bridge.send_chat_output(self.agent_name, message, source)
 
     async def run_task(self, goal: str, timeout: float = 300) -> bool:
         """Run autonomously toward a goal. For evals.
@@ -228,9 +254,7 @@ class MinecraftAgent:
                         break
 
                 if output and output.strip():
-                    await self.bridge.send_chat_output(
-                        self.agent_name, output, "system"
-                    )
+                    await self.route_response("system", output)
 
                 await asyncio.sleep(SELF_PROMPT_COOLDOWN)
 
@@ -246,11 +270,35 @@ class MinecraftAgent:
         await self.stop_self_prompting()
         self.goal = goal
         self._self_prompt_active = True
+        self._self_prompt_paused = False
         self._self_prompt_task = asyncio.create_task(self._self_prompt_loop())
 
+    async def pause_self_prompting(self) -> None:
+        """Pause the self-prompting loop (can be resumed later)."""
+        if self._self_prompt_active and not self._self_prompt_paused:
+            self._self_prompt_paused = True
+            self._self_prompt_active = False
+            if self._self_prompt_task and not self._self_prompt_task.done():
+                self._self_prompt_task.cancel()
+                try:
+                    await self._self_prompt_task
+                except (asyncio.CancelledError, Exception):
+                    pass
+            self._self_prompt_task = None
+            logger.info("Self-prompting paused")
+
+    async def _resume_self_prompting(self) -> None:
+        """Resume the self-prompting loop after a pause."""
+        if self._self_prompt_paused and self.goal:
+            self._self_prompt_paused = False
+            self._self_prompt_active = True
+            self._self_prompt_task = asyncio.create_task(self._self_prompt_loop())
+            logger.info("Self-prompting resumed with goal: %s", self.goal)
+
     async def stop_self_prompting(self) -> None:
-        """Stop the self-prompting loop."""
+        """Stop the self-prompting loop permanently."""
         self._self_prompt_active = False
+        self._self_prompt_paused = False
         if self._self_prompt_task and not self._self_prompt_task.done():
             self._self_prompt_task.cancel()
             try:
@@ -289,17 +337,14 @@ class MinecraftAgent:
                             "No command in last %d self-prompts, stopping",
                             MAX_NO_COMMAND,
                         )
-                        await self.bridge.send_chat_output(
-                            self.agent_name,
-                            f"Agent did not use command in the last {MAX_NO_COMMAND} auto-prompts. Stopping.",
+                        await self.route_response(
                             "system",
+                            f"Agent did not use command in the last {MAX_NO_COMMAND} auto-prompts. Stopping.",
                         )
                         break
 
                 if result.output and result.output.strip():
-                    await self.bridge.send_chat_output(
-                        self.agent_name, result.output, "system"
-                    )
+                    await self.route_response("system", result.output)
 
                 await asyncio.sleep(SELF_PROMPT_COOLDOWN)
         except asyncio.CancelledError:
@@ -309,6 +354,77 @@ class MinecraftAgent:
         finally:
             self._self_prompt_active = False
             logger.info("Self-prompt loop ended")
+
+    async def _handle_message_for_convo(self, source: str, message: str) -> str:
+        """Handle a message for the ConversationManager — returns text without routing."""
+        logger.info("_handle_message_for_convo from %s: %s", source, message[:100])
+
+        self.refresh_system_prompt()
+        tools = self._get_current_tools()
+        with self.agent.override(tools=tools):
+            result = await self.agent.run(
+                message,
+                message_history=self.conversation.messages,
+                instructions=self._system_prompt,
+            )
+
+        await self.conversation.update_from_result(result.all_messages())
+        self.conversation.save()
+        return result.output or ""
+
+    def _make_conversation_tools(self) -> list[Tool]:
+        """Build native Python tools for startConversation and endConversation."""
+
+        async def start_conversation(player_name: str, message: str) -> str:
+            """Start a conversation with another bot. Use this to initiate multi-bot chat."""
+            return await self.convo_manager.start_conversation(player_name, message)
+
+        async def end_conversation(player_name: str) -> str:
+            """End the conversation with the given bot."""
+            await self.convo_manager.end_conversation(player_name)
+            return f"Ended conversation with {player_name}."
+
+        start_schema = {
+            "type": "object",
+            "properties": {
+                "player_name": {
+                    "type": "string",
+                    "description": "The name of the bot to start a conversation with.",
+                },
+                "message": {
+                    "type": "string",
+                    "description": "The message to send to start the conversation.",
+                },
+            },
+            "required": ["player_name", "message"],
+            "additionalProperties": False,
+        }
+        end_schema = {
+            "type": "object",
+            "properties": {
+                "player_name": {
+                    "type": "string",
+                    "description": "The name of the bot to end the conversation with.",
+                },
+            },
+            "required": ["player_name"],
+            "additionalProperties": False,
+        }
+
+        return [
+            Tool.from_schema(
+                function=start_conversation,
+                name="startConversation",
+                description="Start a conversation with another bot. (FOR OTHER BOTS ONLY)",
+                json_schema=start_schema,
+            ),
+            Tool.from_schema(
+                function=end_conversation,
+                name="endConversation",
+                description="End the conversation with the given bot. (FOR OTHER BOTS ONLY)",
+                json_schema=end_schema,
+            ),
+        ]
 
     def refresh_system_prompt(self) -> None:
         """Render the system prompt locally from the latest bridge state."""

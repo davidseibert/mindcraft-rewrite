@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 PromptHandler = Callable[[BrainPromptRequest], Coroutine[Any, Any, str]]
 HandleMessageHandler = Callable[[BrainHandleMessage], Coroutine[Any, Any, None]]
 SelfPromptHandler = Callable[[str, str, str | None], Coroutine[Any, Any, None]]
+BotChatHandler = Callable[[str, str, str, bool, bool], Coroutine[Any, Any, None]]
 
 
 class MindcraftBridge:
@@ -36,6 +37,7 @@ class MindcraftBridge:
         self._prompt_handler: PromptHandler | None = None
         self._handle_message_handler: HandleMessageHandler | None = None
         self._self_prompt_handler: SelfPromptHandler | None = None
+        self._bot_chat_handler: BotChatHandler | None = None
         self._state_event = asyncio.Event()
         # Phase 2: pending request-response maps
         self._pending_build_prompts: dict[str, asyncio.Future[str]] = {}
@@ -172,6 +174,20 @@ class MindcraftBridge:
                     data.get("agent_name", ""), "stop", None
                 )
 
+        # Phase 9: Incoming bot-to-bot chat from JS
+        @self.sio.on("brain-bot-chat")
+        async def on_brain_bot_chat(data: dict[str, Any]):
+            if self._bot_chat_handler:
+                await self._bot_chat_handler(
+                    data.get("agent_name", ""),
+                    data.get("sender", ""),
+                    data.get("message", ""),
+                    data.get("start", False),
+                    data.get("end", False),
+                )
+            else:
+                logger.warning("Received brain-bot-chat but no handler registered")
+
     # --- Handler registration ---
 
     def set_prompt_handler(self, handler: PromptHandler) -> None:
@@ -185,6 +201,10 @@ class MindcraftBridge:
     def set_self_prompt_handler(self, handler: SelfPromptHandler) -> None:
         """Register a callback for self-prompter control signals."""
         self._self_prompt_handler = handler
+
+    def set_bot_chat_handler(self, handler: BotChatHandler) -> None:
+        """Register a callback for incoming bot-to-bot chat messages."""
+        self._bot_chat_handler = handler
 
     # --- Connection ---
 
@@ -284,6 +304,21 @@ class MindcraftBridge:
             return CodeExecutionResult(
                 output="", runtime_error=f"Code execution timed out after {timeout:.0f}s", success=False,
             )
+
+    # --- Phase 9: Bot-to-bot chat ---
+
+    async def send_bot_chat(
+        self, agent_name: str, target: str, message: str,
+        start: bool = False, end: bool = False,
+    ) -> None:
+        """Send a bot-to-bot chat message via MindServer."""
+        await self.sio.emit("brain-send-bot-chat", {
+            "agent_name": agent_name,
+            "target": target,
+            "message": message,
+            "start": start,
+            "end": end,
+        })
 
     # --- Agent lifecycle ---
 

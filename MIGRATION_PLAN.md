@@ -30,151 +30,91 @@
 - 55 Minecraft commands as PydanticAI native tools (no more `!command()` text parsing)
 - `MinecraftAgent` with persistent history, self-prompting, task runner
 - `pydantic_evals` harness: loads task JSON, creates agents, runs tasks, scores results
-- 121 unit tests passing
+
+### Phase 4 — History & Memory ✅
+- `ConversationHistory` class with sliding window summarization
+- Memory truncation, backward-compatible `memory.json` persistence
+- Full history logging to `bots/<name>/histories/<timestamp>.json`
+- `MemoryBank` for spatial memory (trivial `{name: [x,y,z]}` store)
+- `messages_to_chat_dicts()` / `chat_dicts_to_messages()` / `stringify_turns()` helpers
+
+### Phase 5 — Focus & System Prompt ✅
+- **5a — Focus-based tool selection:** 7 focus areas, core commands always available, `setFocus` meta-tool
+- **5b — Python owns the system prompt:** `renderer.py` replaces all `$VARIABLE` placeholders from `AgentFullState`
+- Removed `brain-build-prompt` round-trip — no more JS dependency for prompt rendering
+- JS `full_state.js` extended with `nearby.blockTypes` and `nearby.entityCounts`
+
+### Phase 6 — Embeddings & Skill Library ✅
+- Pure Python cosine similarity + Jaccard word overlap fallback
+- Async OpenAI embedding service
+- Semantic skill doc search (`SkillLibrary`) with 48 static skill docs extracted from JS
+- `$CODE_DOCS` placeholder for Phase 7a coding template
+
+### Phase 7a — Code Generation ✅
+- `CodeGenerator` PydanticAI agent generates JS code with retry loop (5 attempts, 3 no-code retries)
+- Bridge: `execute_code()` sends to JS SES sandbox, returns `CodeExecutionResult`
+- `newAction` tool in `control` focus when coding enabled, absent otherwise
+
+### Phase 8 — Agent Lifecycle ✅
+- `main.js`: headless startup by default (empty `profiles` array), MindServer only
+- `mindserver.js`: auto-destroy agent on brain disconnect when mode is `agent`
+- `agent.js`: no JS fallback in `agent` mode — returns false instead of falling through to JS LLM
+- `run_brain.py`: `--profile` flag loads profile JSON, creates agent via MindServer, destroys in `finally` block
+- `init_message: ""` suppresses JS auto-message; `load_memory: False` prevents JS memory load
+- Double-destroy safe: both Python `finally` and MindServer disconnect handler may fire; second is no-op
+
+### Phase 7b — Bot Response Decision ✅
+- `bot_responder.py` — `should_respond_to_bot()` LLM call using `_default.json` `bot_responder` template
+- Template with `$NAME`, `$ACTION`, `$TO_SUMMARIZE` placeholders → PydanticAI agent returns "respond" or "ignore"
+- Defaults to "respond" on error (fail-open for conversation flow)
+
+### Phase 9 — Conversation Manager ✅
+- `ConversationManager` in `python/mindcraft_brain/conversation/manager.py` — per-agent conversation state machine
+- `bot_responder.py` — LLM decides whether to respond when busy (ported from JS `promptShouldRespondToBot`)
+- Bridge: `send_bot_chat()` + `brain-bot-chat` handler in `client.py`
+- JS: `mindserver.js` relays `brain-bot-chat` (agent→brain) and `brain-send-bot-chat` (brain→target agent)
+- JS: `mindserver_proxy.js` forwards `chat-message` to Python in `agent` mode; `brain-chat-output` uses `openChat` directly
+- `startConversation`/`endConversation` are Python-native tools (call ConversationManager directly, not forwarded to JS)
+- Response scheduling: fast delay (200ms), long delay (5s), LLM decision, talk-over detection — ports JS logic
+- "Am I busy?" = `command_lock.locked()`; "Is other busy?" = `bridge.agent_states[other].action.isIdle`
+- Monitor loop: detects partner timeout (doubling wait limit), partner disconnection (10s grace)
+- `route_response()` on MinecraftAgent: routes to bot (send_to_bot) if in conversation, else open chat
+- `_handle_message_for_convo()`: LLM call without routing (ConversationManager routes the response)
+- Self-prompter pause/resume: `pause_self_prompting()` + `_resume_self_prompting()` with `_self_prompt_paused` flag
+- `run_brain.py`: registers `bot_chat_handler` on bridge → `convo_manager.receive_from_bot()`
+
+### Test count: 295 unit tests passing
 
 ---
 
 ## Remaining Phases
 
-### Phase 4 — History & Memory (Python Owns Conversation State)
+### Phase 7c — Vision (`promptVision`)
 
-**Goal:** Move history management and memory summarization to Python. Currently JS `history.js` manages turns, triggers summarization, and saves/loads memory files. Python should own all of this.
+**Goal:** Move vision analysis to Python.
 
-#### 4a — History Management in Python
-- Create `python/mindcraft_brain/history/history.py` with a `ConversationHistory` class
-- Port turn management: `add(name, content)`, role mapping (name → user/assistant/system)
-- Port the "max messages → splice oldest → summarize" logic
-- Store turns as PydanticAI `ModelMessage` objects natively (no conversion needed)
-- Save/load to `bots/<name>/memory.json` (same format for backward compat, or new format)
-- Wire into `MinecraftAgent` to replace the inline `self.history` list
-
-#### 4b — Memory Summarization in Python
-- Port `promptMemSaving()` — this is just an LLM call with the `saving_memory` template
-- Python calls PydanticAI to summarize old turns into a memory string
-- No JS involvement needed — this is pure LLM + text
-
-#### 4c — Memory Bank (Spatial Memory)
-- Port `memory_bank.js` to Python — trivial key-value store `{name: [x,y,z]}`
-- Expose via bridge: when the bot dies, JS emits an event with death position; Python stores it
-- When Python needs places, it reads its own store (no JS round-trip)
-
-#### New bridge events needed:
-- `brain-agent-event` (generic): JS pushes game events (death + position, damage, etc.) to Python
-- Or: extend `state-update` to include recent events
-
-#### What stays in JS: Nothing for this phase. JS just pushes state updates.
-
----
-
-### Phase 5 — Prompt Building (Python Owns the System Prompt)
-
-**Goal:** Move prompt template rendering to Python. Currently Python sends a template to JS via `brain-build-prompt`, JS fills in `$STATS`, `$INVENTORY`, `$MEMORY`, etc., and returns the rendered string. This should flip: Python renders the template itself, asking JS only for raw game-state data.
-
-#### 5a — Profile Loading in Python
-- Port profile JSON loading: `_default.json` → base profile → agent profile merge chain
-- Store profile config as a Pydantic model
-- Python reads profiles directly from the `profiles/` directory
-
-#### 5b — Game-State Variables via Bridge
-- Instead of `brain-build-prompt` round-trip, Python reads game state from `self.bridge.agent_states[name]`
-- The `AgentFullState` Pydantic model already exists and receives `state-update` pushes
-- Extend `AgentFullState` if needed to include: position, health, hunger, biome, time of day, nearby entities, nearby blocks, equipment, modes
-- May need a new `brain-get-state` request/response for on-demand fresh state (the push might be stale)
-
-#### 5c — Template Rendering in Python
-- Port `replaceStrings()` to Python
-- Variables that come from game state (`$STATS`, `$INVENTORY`, `$ACTION`): render from `AgentFullState`
-- Variables that are Python-native (`$NAME`, `$MEMORY`, `$SELF_PROMPT`, `$COMMAND_DOCS`, `$CONVO`, `$TO_SUMMARIZE`, `$LAST_GOALS`, `$BLUEPRINTS`): render from Python objects
-- Variables that need embedding search (`$EXAMPLES`, `$CODE_DOCS`): see Phase 6
-
-#### 5d — Remove `brain-build-prompt` Round-Trip
-- Once Python renders its own prompts, delete the `brain-build-prompt` / `brain-build-prompt-result` events
-- Remove `TOOL_USE_SYSTEM_TEMPLATE` hack from `minecraft_agent.py`
-- System prompt is now fully Python-controlled
-
-#### What stays in JS: Pushing game-state snapshots via `state-update`. Possibly a `brain-get-state` on-demand endpoint.
-
----
-
-### Phase 6 — Embeddings & Examples (Python Owns Retrieval)
-
-**Goal:** Move embedding-based retrieval (skill docs, conversation examples) to Python.
-
-#### 6a — Embedding Model in Python
-- Use a Python embedding library (e.g., `sentence-transformers`, or PydanticAI's embedding support, or just OpenAI embeddings API)
-- Port `skill_library.js` cosine-similarity search to Python
-- Index skill documentation strings (extracted from JSDoc comments in `skills.js` / `world.js`)
-
-#### 6b — Conversation Examples
-- Port `examples.js` example retrieval: embed few-shot examples, find most relevant ones for current context
-- Load examples from profile JSON (`conversation_examples`, `coding_examples`)
-
-#### 6c — Code Docs for Coder
-- Port `$CODE_DOCS` variable: embed skill function docs, retrieve relevant ones for code generation
-
-#### What stays in JS: The actual JSDoc source strings in `skills.js`/`world.js` (as reference data). Could be extracted to a JSON file during build.
-
----
-
-### Phase 7 — Remaining LLM Calls (Python Owns All Reasoning)
-
-**Goal:** Move the remaining LLM call types from JS to Python. Currently only `promptConvo` is delegated; four others still run in JS.
-
-#### 7a — Code Generation (`promptCoding`)
-- Python generates the code via LLM (using `coding` template + `$CODE_DOCS`)
-- Python sends generated JS code to a new `brain-execute-code` bridge event
-- JS receives code, stages it in the SES sandbox, executes it, returns result
-- This is the trickiest one: the LLM output is JavaScript that must run in Node
-
-#### 7b — Bot Response Decision (`promptShouldRespondToBot`)
-- Pure LLM call, no mineflayer needed
-- Python decides whether to respond to another bot's message
-- Wire into conversation flow (depends on Phase 8)
-
-#### 7c — Vision (`promptVision`)
 - JS captures screenshot (mineflayer viewer), sends image buffer to Python via bridge event
-- Python calls vision model, returns analysis
-- New bridge event: `brain-vision-request` / `brain-vision-result`
+- Python calls vision model (PydanticAI multimodal), returns analysis
+- New bridge events: `brain-vision-request` / `brain-vision-result`
 
-#### 7d — Goal Setting (`promptGoalSetting`)
-- Already deprecated in JS. If revived, do it in Python from the start.
-- Could become a PydanticAI structured output call.
-
-#### What stays in JS: Code execution sandbox (`coder.js` staging/SES), screenshot capture.
+#### What stays in JS: Screenshot capture via mineflayer viewer.
 
 ---
 
-### Phase 8 — Conversation Manager (Python Owns Social Behavior)
-
-**Goal:** Move bot-to-bot conversation scheduling and routing to Python.
-
-#### 8a — Conversation State Machine
-- Port `conversation.js` — in/outbound message queues, active conversation tracking, cooldowns
-- Python decides: respond to this bot? Start a conversation? End it?
-- Uses `promptShouldRespondToBot` from Phase 7b
-
-#### 8b — Chat Routing
-- Python decides where messages go (specific player, all chat, whisper)
-- JS just executes `bot.chat()` / `bot.whisper()` on command
-
-#### What stays in JS: `bot.chat()`, `bot.whisper()` — the actual Minecraft chat API calls.
-
----
-
-### Phase 9 — NPC Goal Planning (Python Owns Strategic Behavior)
+### Phase 10 — NPC Goal Planning (Python Owns Strategic Behavior)
 
 **Goal:** Move NPC goal planning and dependency resolution to Python. Execution stays in JS.
 
-#### 9a — Item Goal Dependency Graph
+#### 10a — Item Goal Dependency Graph
 - Port `item_goal.js` dependency resolution to Python
-- Minecraft recipe/crafting data can come from `minecraft-data` npm package (extract to JSON) or a Python equivalent (`minecraft-data` has a Python port)
+- Minecraft recipe/crafting data can come from `minecraft-data` npm package (extract to JSON) or a Python equivalent
 - Python plans the sequence of actions; JS executes each step
 
-#### 9b — Construction/Build Goals
+#### 10b — Construction/Build Goals
 - Port `build_goal.js` planning logic (which blocks to place where) to Python
 - JS just executes `placeBlock()` / `breakBlock()` calls
 
-#### 9c — NPC Controller Decision Loop
+#### 10c — NPC Controller Decision Loop
 - Port the day/night decision logic, goal selection, home/bed behavior
 - Python tells JS what to do; JS does it
 
@@ -182,7 +122,7 @@
 
 ---
 
-### Phase 10 — Cleanup & Thin JS
+### Phase 11 — Cleanup & Thin JS
 
 **Goal:** Remove dead JS code. JS should be a thin layer.
 
@@ -255,34 +195,30 @@
 
 ## Suggested Order of Work
 
-Phases 4-6 are **independent** and could be done in any order or in parallel. They each reduce JS's role without depending on each other.
+Phases 7c and 10 are **independent** and can be done in any order.
 
-Phase 7 depends on Phase 5 (prompt building) and Phase 6 (embeddings) for the full template system.
+Phase 11 is cleanup after everything else.
 
-Phase 8 depends on Phase 7b (bot response decision).
-
-Phase 9 is independent of 7-8 and can happen whenever.
-
-Phase 10 is cleanup after everything else.
-
-**Recommended sequence for learning value:**
-1. **Phase 4** (History & Memory) — good intro, small scope, teaches Pydantic modeling
-2. **Phase 5** (Prompt Building) — medium scope, teaches how the whole prompt pipeline works
-3. **Phase 6** (Embeddings) — teaches RAG/embedding patterns in Python
-4. **Phase 7** (Remaining LLM Calls) — teaches multi-model orchestration
-5. **Phase 8** (Conversation Manager) — teaches async state machines
-6. **Phase 9** (NPC Planning) — teaches planning/search algorithms
-7. **Phase 10** (Cleanup) — satisfying deletion
+**Recommended next steps:**
+1. **Phase 7c** (Vision) — independent, can be done anytime
+2. **Phase 10** (NPC Planning) — teaches planning/search algorithms
+3. **Phase 11** (Cleanup) — satisfying deletion
 
 ---
 
 ## Running the Project
 
 ```bash
-# JS side (MindServer + Minecraft)
+# JS side (MindServer only, headless — no agents spawned)
 doppler run -- node main.js
 
-# Python brain (Phase 3 native tools, current default)
+# JS side (with a profile, old JS-only mode)
+doppler run -- node main.js --profiles ./andy.json
+
+# Python brain (creates + destroys agent automatically)
+cd python && doppler run -- uv run python scripts/run_brain.py --profile ../andy.json
+
+# Python brain (legacy: expects agent already exists)
 cd python && doppler run -- uv run python scripts/run_brain.py --agent andy --mode agent
 
 # Python evals

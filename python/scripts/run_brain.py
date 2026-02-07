@@ -111,6 +111,14 @@ async def main(
 
         bridge.set_handle_message_handler(handle_message)
 
+        # Bot-to-bot chat handler: Python ConversationManager handles scheduling
+        async def bot_chat_handler(
+            agent_name: str, sender: str, message: str, start: bool, end: bool
+        ) -> None:
+            await mc_agent.convo_manager.receive_from_bot(sender, message, start, end)
+
+        bridge.set_bot_chat_handler(bot_chat_handler)
+
         # Self-prompter control
         async def self_prompt_control(agent: str, action: str, prompt: str | None) -> None:
             if action == "start" and prompt:
