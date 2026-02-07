@@ -95,16 +95,31 @@ def _make_agent(mock_bridge, tmp_bots_dir=None, **kwargs):
     agent.bridge = mock_bridge
     agent.agent_name = kwargs.get("agent_name", "andy")
     agent.model = "test"
+    agent.skill_library = kwargs.get("skill_library")
 
     blocked = kwargs.get("blocked_commands")
     initial_focus = kwargs.get("initial_focus", DEFAULT_FOCUS)
 
+    # Filter newAction out of ALL_COMMANDS (matches real __init__)
+    commands_for_tools = [cmd for cmd in ALL_COMMANDS if cmd.name != "newAction"]
+
     # Build focus-based tools
     agent._current_focus = initial_focus
     agent._focused_tools = build_all_focused_tool_sets(
-        ALL_COMMANDS, agent._execute_command, blocked
+        commands_for_tools, agent._execute_command, blocked
     )
     agent._set_focus_tool = make_set_focus_tool(agent)
+
+    # Code generation
+    agent.code_generator = None
+    if kwargs.get("allow_insecure_coding"):
+        from mindcraft_brain.codegen.code_generator import CodeGenerator
+        agent.code_generator = CodeGenerator(
+            bridge=mock_bridge, model="test", agent_name=agent.agent_name,
+            skill_library=agent.skill_library,
+        )
+        new_action_tool = agent._make_new_action_tool()
+        agent._focused_tools["control"] = agent._focused_tools["control"] + [new_action_tool]
 
     from pydantic_ai import Agent
     agent.agent = Agent(TEST_MODEL)
@@ -321,3 +336,42 @@ async def test_init_works_without_skill_library(mock_bridge):
     agent = _make_agent(mock_bridge)
     agent.skill_library = None
     await agent.init()  # Should not raise
+
+
+# --- Code generation integration ---
+
+
+def test_agent_with_coding_has_code_generator(mock_bridge):
+    """Agent with allow_insecure_coding=True creates a code_generator."""
+    agent = _make_agent(mock_bridge, allow_insecure_coding=True)
+    assert agent.code_generator is not None
+
+
+def test_agent_without_coding_has_no_code_generator(mock_bridge):
+    """Agent with allow_insecure_coding=False has no code_generator."""
+    agent = _make_agent(mock_bridge)
+    assert agent.code_generator is None
+
+
+def test_new_action_tool_present_in_control_when_coding_enabled(mock_bridge):
+    """newAction tool appears in control focus when coding is enabled."""
+    agent = _make_agent(mock_bridge, allow_insecure_coding=True)
+    control_tools = agent._focused_tools["control"]
+    tool_names = {t.name for t in control_tools}
+    assert "newAction" in tool_names
+
+
+def test_new_action_tool_absent_when_coding_disabled(mock_bridge):
+    """newAction tool not present in any focus when coding is disabled."""
+    agent = _make_agent(mock_bridge)
+    for focus, tools in agent._focused_tools.items():
+        tool_names = {t.name for t in tools}
+        assert "newAction" not in tool_names, f"newAction found in focus '{focus}'"
+
+
+def test_new_action_not_in_command_forwarded_tools(mock_bridge):
+    """newAction should not appear as a command-forwarded tool in any focus."""
+    agent = _make_agent(mock_bridge)
+    for focus, tools in agent._focused_tools.items():
+        tool_names = {t.name for t in tools}
+        assert "newAction" not in tool_names

@@ -35,6 +35,9 @@ async def main(
     load_mem: bool = False,
     initial_focus: str = "gather",
     embedding_model: str = "text-embedding-3-small",
+    allow_coding: bool = False,
+    code_timeout: float = -1,
+    relevant_docs: int = 5,
 ) -> None:
     bridge = MindcraftBridge(server_url=server_url)
 
@@ -58,6 +61,9 @@ async def main(
             bridge, model, agent_name,
             bots_dir=bots_dir, initial_focus=initial_focus,
             skill_library=skill_library,
+            allow_insecure_coding=allow_coding,
+            code_timeout_mins=code_timeout,
+            relevant_docs_count=relevant_docs,
         )
 
         if load_mem:
@@ -164,12 +170,19 @@ if __name__ == "__main__":
                         help="Initial focus area (default: gather)")
     parser.add_argument("--embedding-model", default="text-embedding-3-small",
                         help="Embedding model for skill library (default: text-embedding-3-small)")
+    parser.add_argument("--allow-coding", action="store_true",
+                        help="Enable newAction code generation (insecure: runs LLM-generated JS)")
+    parser.add_argument("--code-timeout", type=float, default=-1,
+                        help="Code execution timeout in minutes (-1 for default 5min)")
+    parser.add_argument("--relevant-docs", type=int, default=5,
+                        help="Number of relevant skill docs for coding prompt (default: 5)")
     args = parser.parse_args()
 
     try:
         asyncio.run(main(
             args.agent, args.model, args.server, args.mode,
             args.bots_dir, args.load_mem, args.focus, args.embedding_model,
+            args.allow_coding, args.code_timeout, args.relevant_docs,
         ))
     except KeyboardInterrupt:
         logger.info("Brain stopped by user.")

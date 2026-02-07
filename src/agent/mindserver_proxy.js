@@ -191,6 +191,61 @@ class MindServerProxy {
             }
         });
 
+        // Phase 7a: Brain asks JS to execute generated code in SES sandbox
+        this.socket.on('brain-execute-code', async (data) => {
+            try {
+                const { id, agent_name, code } = data;
+                const coder = this.agent.coder;
+
+                // Pause unstuck mode during code execution (matches coder.generateCode behavior)
+                this.agent.bot.modes.pause('unstuck');
+
+                const { lockdown } = await import('./library/lockdown.js');
+                lockdown();
+
+                const staged = await coder._stageCode(code);
+                if (!staged || !staged.func) {
+                    this.socket.emit('brain-execute-code-result', {
+                        id, agent_name,
+                        output: '', runtime_error: 'Failed to stage code.', success: false,
+                    });
+                    return;
+                }
+
+                const lintResult = await coder._lintCode(staged.src_lint_copy);
+                if (lintResult) {
+                    this.socket.emit('brain-execute-code-result', {
+                        id, agent_name,
+                        output: '', lint_error: lintResult, success: false,
+                    });
+                    return;
+                }
+
+                try {
+                    await staged.func.main(this.agent.bot);
+                    const output = this.agent.actions.getBotOutputSummary();
+                    this.socket.emit('brain-execute-code-result', {
+                        id, agent_name,
+                        output: output || '', success: true,
+                    });
+                } catch (e) {
+                    const output = this.agent.actions.getBotOutputSummary();
+                    this.socket.emit('brain-execute-code-result', {
+                        id, agent_name,
+                        output: output || '',
+                        runtime_error: e.toString(),
+                        success: false,
+                    });
+                }
+            } catch (error) {
+                console.error('Error in brain-execute-code:', error);
+                this.socket.emit('brain-execute-code-result', {
+                    id: data.id, agent_name: data.agent_name,
+                    output: '', runtime_error: `Internal error: ${error.message}`, success: false,
+                });
+            }
+        });
+
         // Phase 2: Brain sends chat output
         this.socket.on('brain-chat-output', (data) => {
             this.agent.routeResponse(data.source, data.message);

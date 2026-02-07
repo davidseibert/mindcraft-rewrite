@@ -110,7 +110,7 @@ FOCUS_AREAS: dict[str, list[str]] = {
         "restart",
         "clearChat",
         "goal",
-        "newAction",
+        # newAction is handled as a custom tool by MinecraftAgent when coding is enabled
     ],
 }
 

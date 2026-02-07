@@ -125,3 +125,11 @@ class BrainSelfPromptControl(BaseModel):
     agent_name: str
     action: str  # "start" | "pause" | "stop"
     prompt: str | None = None
+
+
+class CodeExecutionResult(BaseModel):
+    """Result of executing generated code in the JS SES sandbox."""
+    output: str = ""
+    lint_error: str | None = None
+    runtime_error: str | None = None
+    success: bool = False

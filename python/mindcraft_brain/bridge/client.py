@@ -13,6 +13,7 @@ from mindcraft_brain.models.protocol import (
     BrainHandleMessage,
     BrainPromptRequest,
     BrainPromptResponse,
+    CodeExecutionResult,
     HistoryEntry,
 )
 from mindcraft_brain.models.state import AgentFullState, AgentStatus
@@ -40,6 +41,7 @@ class MindcraftBridge:
         self._pending_build_prompts: dict[str, asyncio.Future[str]] = {}
         self._pending_execute_commands: dict[str, asyncio.Future[str | None]] = {}
         self._pending_server_commands: dict[str, asyncio.Future[None]] = {}
+        self._pending_execute_code: dict[str, asyncio.Future[CodeExecutionResult]] = {}
         self._register_handlers()
 
     def _register_handlers(self) -> None:
@@ -132,6 +134,21 @@ class MindcraftBridge:
                 future.set_result(None)
             else:
                 logger.warning("Received brain-server-command-result for unknown id: %s", request_id)
+
+        # Phase 7a: JS returns code execution result
+        @self.sio.on("brain-execute-code-result")
+        async def on_brain_execute_code_result(data: dict[str, Any]):
+            request_id = data.get("id")
+            future = self._pending_execute_code.pop(request_id, None)
+            if future and not future.done():
+                future.set_result(CodeExecutionResult(
+                    output=data.get("output", ""),
+                    lint_error=data.get("lint_error"),
+                    runtime_error=data.get("runtime_error"),
+                    success=data.get("success", False),
+                ))
+            else:
+                logger.warning("Received brain-execute-code-result for unknown id: %s", request_id)
 
         # Phase 2: Self-prompter control from JS
         @self.sio.on("brain-self-prompt-start")
@@ -242,6 +259,31 @@ class MindcraftBridge:
         except asyncio.TimeoutError:
             self._pending_server_commands.pop(request_id, None)
             logger.warning("Server command timed out: %s", command)
+
+    async def execute_code(
+        self, agent_name: str, code: str, timeout: float = 300.0
+    ) -> CodeExecutionResult:
+        """Send generated code to JS for SES sandbox execution.
+
+        Returns a :class:`CodeExecutionResult` with output, errors, and success flag.
+        """
+        request_id = uuid.uuid4().hex
+        loop = asyncio.get_event_loop()
+        future: asyncio.Future[CodeExecutionResult] = loop.create_future()
+        self._pending_execute_code[request_id] = future
+        await self.sio.emit("brain-execute-code", {
+            "id": request_id,
+            "agent_name": agent_name,
+            "code": code,
+        })
+        try:
+            return await asyncio.wait_for(future, timeout=timeout)
+        except asyncio.TimeoutError:
+            self._pending_execute_code.pop(request_id, None)
+            logger.warning("Code execution timed out after %.0fs", timeout)
+            return CodeExecutionResult(
+                output="", runtime_error=f"Code execution timed out after {timeout:.0f}s", success=False,
+            )
 
     # --- Agent lifecycle ---
 

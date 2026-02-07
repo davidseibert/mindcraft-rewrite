@@ -358,6 +358,22 @@ export function createMindServer(host_public = false, port = 8080) {
             }
         });
 
+        // Brain → Agent: execute generated code in SES sandbox
+        socket.on('brain-execute-code', (data) => {
+            const agent = agent_connections[data.agent_name];
+            if (agent?.socket) {
+                agent.socket.emit('brain-execute-code', data);
+            }
+        });
+
+        // Agent → Brain: code execution result
+        socket.on('brain-execute-code-result', (data) => {
+            const brain = brain_connections[data.agent_name];
+            if (brain) {
+                brain.socket.emit('brain-execute-code-result', data);
+            }
+        });
+
         // Brain → Agent: execute a raw server command (e.g. /give, /clear)
         socket.on('brain-server-command', (data) => {
             const { agent_name } = data;

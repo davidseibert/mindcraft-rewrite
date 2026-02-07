@@ -141,6 +141,7 @@ async def run_single_task(
                 bridge, model, agent_data.name,
                 blocked_commands=agent_data.blocked_actions,
                 skill_library=skill_library,
+                allow_insecure_coding=True,
             )
             agent.refresh_system_prompt()
             minecraft_agents.append(agent)

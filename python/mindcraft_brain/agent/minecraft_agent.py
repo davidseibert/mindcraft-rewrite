@@ -12,7 +12,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from pydantic_ai import Agent
+from pydantic_ai import Agent, Tool
 from pydantic_ai.messages import ModelResponse
 
 from mindcraft_brain.history.conversation import ConversationHistory
@@ -28,6 +28,7 @@ from mindcraft_brain.tools.focus import (
 
 if TYPE_CHECKING:
     from mindcraft_brain.bridge.client import MindcraftBridge
+    from mindcraft_brain.codegen.code_generator import CodeGenerator
     from mindcraft_brain.embeddings.skill_library import SkillLibrary
 
 logger = logging.getLogger(__name__)
@@ -77,18 +78,40 @@ class MinecraftAgent:
         bots_dir: str = "./bots",
         initial_focus: str = DEFAULT_FOCUS,
         skill_library: SkillLibrary | None = None,
+        allow_insecure_coding: bool = False,
+        code_timeout_mins: float = -1,
+        relevant_docs_count: int = 5,
     ) -> None:
         self.bridge = bridge
         self.agent_name = agent_name
         self.model = model
         self.skill_library = skill_library
 
+        # Filter newAction out of ALL_COMMANDS — it's handled as a custom tool
+        commands_for_tools = [cmd for cmd in ALL_COMMANDS if cmd.name != "newAction"]
+
         # Focus-based tool selection
         self._current_focus: str = initial_focus
         self._focused_tools = build_all_focused_tool_sets(
-            ALL_COMMANDS, self._execute_command, blocked_commands
+            commands_for_tools, self._execute_command, blocked_commands
         )
         self._set_focus_tool = make_set_focus_tool(self)
+
+        # Code generation
+        self.code_generator: CodeGenerator | None = None
+        if allow_insecure_coding:
+            from mindcraft_brain.codegen.code_generator import CodeGenerator as CG
+            self.code_generator = CG(
+                bridge=bridge,
+                model=model,
+                agent_name=agent_name,
+                skill_library=skill_library,
+                code_timeout_mins=code_timeout_mins,
+                relevant_docs_count=relevant_docs_count,
+            )
+            # Build newAction tool and add to control focus
+            new_action_tool = self._make_new_action_tool()
+            self._focused_tools["control"] = self._focused_tools["control"] + [new_action_tool]
 
         # Create the persistent PydanticAI agent (tools swapped per-run via override)
         self.agent = Agent(model)
@@ -337,6 +360,48 @@ class MinecraftAgent:
                 self.bridge._pending_execute_commands.pop(request_id, None)
                 logger.warning("Command %s timed out after %.0fs", command_name, cmd_timeout)
                 return f"Command timed out after {cmd_timeout:.0f}s."
+
+
+    def _make_new_action_tool(self) -> Tool:
+        """Build the ``newAction`` PydanticAI Tool for code generation."""
+
+        async def new_action(prompt: str) -> str:
+            """Write and execute JavaScript code to perform a custom action.
+
+            Use this for complex tasks that the other tools can't handle,
+            like building structures, complex movements, or multi-step actions.
+            Describe what you want to accomplish and code will be generated.
+            """
+            if self.code_generator is None:
+                return "Code generation is disabled."
+            return await self.code_generator.generate_code(
+                prompt=prompt,
+                conversation_messages=self.conversation.messages,
+                conversation_memory=self.conversation.memory,
+                goal=self.goal,
+            )
+
+        schema = {
+            "type": "object",
+            "properties": {
+                "prompt": {
+                    "type": "string",
+                    "description": "A description of what the code should do",
+                },
+            },
+            "required": ["prompt"],
+            "additionalProperties": False,
+        }
+
+        return Tool.from_schema(
+            function=new_action,
+            name="newAction",
+            description=(
+                "Write and execute JavaScript code to perform a custom action. "
+                "Use for complex tasks like building structures or multi-step operations."
+            ),
+            json_schema=schema,
+        )
 
 
 def _run_used_tools(result: Any) -> bool:

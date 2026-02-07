@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from mindcraft_brain.bridge.client import MindcraftBridge
+from mindcraft_brain.models.protocol import CodeExecutionResult
 from mindcraft_brain.models.state import AgentStatus
 
 
@@ -17,6 +18,7 @@ def bridge():
     b.sio.emit = AsyncMock()
     b.agent_states = {}
     b.agent_statuses = []
+    b._pending_execute_code = {}
     return b
 
 
@@ -99,3 +101,51 @@ class TestWaitForAgentInGame:
         ]
         with pytest.raises(TimeoutError):
             await bridge.wait_for_agent_in_game("andy", timeout=0.05, poll_interval=0.01)
+
+
+class TestExecuteCode:
+    @pytest.mark.asyncio
+    async def test_sends_correct_event(self, bridge):
+        """execute_code emits brain-execute-code with correct payload."""
+        # Simulate immediate result
+        async def fake_emit(event, data):
+            if event == "brain-execute-code":
+                req_id = data["id"]
+                future = bridge._pending_execute_code.get(req_id)
+                if future and not future.done():
+                    future.set_result(CodeExecutionResult(
+                        output="Done", success=True,
+                    ))
+
+        bridge.sio.emit = fake_emit
+        result = await bridge.execute_code("andy", "await skills.wait(bot, 1);")
+        assert result.success is True
+        assert result.output == "Done"
+
+    @pytest.mark.asyncio
+    async def test_result_resolves_future(self, bridge):
+        """execute_code correctly resolves when result arrives."""
+        async def fake_emit(event, data):
+            if event == "brain-execute-code":
+                req_id = data["id"]
+                future = bridge._pending_execute_code.get(req_id)
+                if future and not future.done():
+                    future.set_result(CodeExecutionResult(
+                        output="output text",
+                        lint_error="bad code",
+                        success=False,
+                    ))
+
+        bridge.sio.emit = fake_emit
+        result = await bridge.execute_code("andy", "bad code")
+        assert result.success is False
+        assert result.lint_error == "bad code"
+        assert result.output == "output text"
+
+    @pytest.mark.asyncio
+    async def test_timeout_returns_error(self, bridge):
+        """execute_code returns error result on timeout."""
+        # Don't resolve the future — let it time out
+        result = await bridge.execute_code("andy", "code", timeout=0.05)
+        assert result.success is False
+        assert "timed out" in result.runtime_error

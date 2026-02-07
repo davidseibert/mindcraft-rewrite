@@ -72,11 +72,16 @@ def test_unknown_focus_raises():
 
 
 def test_all_commands_reachable():
-    """Every command in ALL_COMMANDS appears in at least one focus or core."""
+    """Every command in ALL_COMMANDS appears in at least one focus or core.
+
+    newAction is excluded — it's handled as a custom tool by MinecraftAgent.
+    """
     reachable: set[str] = set(CORE_COMMANDS)
     for cmd_names in FOCUS_AREAS.values():
         reachable.update(cmd_names)
     for cmd in ALL_COMMANDS:
+        if cmd.name == "newAction":
+            continue  # Custom tool, not in focus areas
         assert cmd.name in reachable, (
             f"Command '{cmd.name}' is not reachable from any focus area or core"
         )
