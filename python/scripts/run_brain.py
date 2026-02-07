@@ -4,6 +4,7 @@ Usage:
     cd python && doppler run -- uv run python scripts/run_brain.py
     cd python && doppler run -- uv run python scripts/run_brain.py --agent andy --model openai:gpt-4.1-nano
     cd python && doppler run -- uv run python scripts/run_brain.py --agent andy --mode prompt  # Phase 1 only
+    cd python && doppler run -- uv run python scripts/run_brain.py --agent andy --mode agent   # Phase 3 native tools
 """
 
 from __future__ import annotations
@@ -26,49 +27,87 @@ logger = logging.getLogger("run_brain")
 
 
 async def main(agent_name: str, model: str, server_url: str, mode: str) -> None:
-    brain = PydanticAIBrain(model=model)
     bridge = MindcraftBridge(server_url=server_url)
 
-    # Phase 1 handler (still used for backward compat in "prompt" mode)
-    bridge.set_prompt_handler(brain.generate_response)
+    if mode == "agent":
+        # Phase 3: Python-driven agent with native PydanticAI tools
+        from mindcraft_brain.agent.minecraft_agent import MinecraftAgent
 
-    if mode == "agentic":
-        # Phase 2: wire up agentic loop + self-prompter
-        agentic_loop = AgenticLoop(bridge, brain, agent_name)
-        self_prompter = SelfPrompter(bridge, agentic_loop, agent_name)
+        logger.info("Connecting to MindServer at %s ...", server_url)
+        await bridge.connect()
 
+        logger.info("Registering as brain for agent: %s (mode=%s)", agent_name, mode)
+        await bridge.register_as_brain(agent_name, mode=mode)
+
+        mc_agent = MinecraftAgent(bridge, model, agent_name)
+
+        # Build initial system prompt
+        logger.info("Requesting initial system prompt from JS...")
+        await mc_agent.refresh_system_prompt()
+        logger.info("System prompt loaded (%d chars)", len(mc_agent._system_prompt))
+
+        # Register event handler: when JS forwards a chat, Python handles it
         async def handle_message(msg: BrainHandleMessage) -> None:
-            # Update self-prompter context for future self-prompt iterations
-            self_prompter.update_context(msg.history, msg.settings, msg.command_list)
-
-            used_command = await agentic_loop.handle_message(
-                source=msg.source,
-                message=msg.message,
-                max_responses=msg.max_responses,
-                history=msg.history,
-                behavior_log=msg.behavior_log,
-                settings=msg.settings,
-                command_list=msg.command_list,
-            )
-            await bridge.send_handle_message_done(msg.agent_name, msg.id, used_command)
+            try:
+                await mc_agent.handle_message(msg.source, msg.message)
+            finally:
+                await bridge.send_handle_message_done(msg.agent_name, msg.id, True)
 
         bridge.set_handle_message_handler(handle_message)
 
+        # Self-prompter control
         async def self_prompt_control(agent: str, action: str, prompt: str | None) -> None:
             if action == "start" and prompt:
-                await self_prompter.start(prompt)
-            elif action == "pause":
-                await self_prompter.pause()
-            elif action == "stop":
-                await self_prompter.stop()
+                await mc_agent.start_self_prompting(prompt)
+            elif action == "pause" or action == "stop":
+                await mc_agent.stop_self_prompting()
 
         bridge.set_self_prompt_handler(self_prompt_control)
 
-    logger.info("Connecting to MindServer at %s ...", server_url)
-    await bridge.connect()
+    else:
+        # Phase 1/2: JS-driven modes
+        brain = PydanticAIBrain(model=model)
 
-    logger.info("Registering as brain for agent: %s (mode=%s)", agent_name, mode)
-    await bridge.register_as_brain(agent_name, mode=mode)
+        # Phase 1 handler (still used for backward compat in "prompt" mode)
+        bridge.set_prompt_handler(brain.generate_response)
+
+        if mode == "agentic":
+            # Phase 2: wire up agentic loop + self-prompter
+            agentic_loop = AgenticLoop(bridge, brain, agent_name)
+            self_prompter = SelfPrompter(bridge, agentic_loop, agent_name)
+
+            async def handle_message_agentic(msg: BrainHandleMessage) -> None:
+                # Update self-prompter context for future self-prompt iterations
+                self_prompter.update_context(msg.history, msg.settings, msg.command_list)
+
+                used_command = await agentic_loop.handle_message(
+                    source=msg.source,
+                    message=msg.message,
+                    max_responses=msg.max_responses,
+                    history=msg.history,
+                    behavior_log=msg.behavior_log,
+                    settings=msg.settings,
+                    command_list=msg.command_list,
+                )
+                await bridge.send_handle_message_done(msg.agent_name, msg.id, used_command)
+
+            bridge.set_handle_message_handler(handle_message_agentic)
+
+            async def self_prompt_control_agentic(agent: str, action: str, prompt: str | None) -> None:
+                if action == "start" and prompt:
+                    await self_prompter.start(prompt)
+                elif action == "pause":
+                    await self_prompter.pause()
+                elif action == "stop":
+                    await self_prompter.stop()
+
+            bridge.set_self_prompt_handler(self_prompt_control_agentic)
+
+        logger.info("Connecting to MindServer at %s ...", server_url)
+        await bridge.connect()
+
+        logger.info("Registering as brain for agent: %s (mode=%s)", agent_name, mode)
+        await bridge.register_as_brain(agent_name, mode=mode)
 
     logger.info("Brain running (model=%s, mode=%s). Press Ctrl+C to stop.", model, mode)
 
@@ -86,8 +125,8 @@ if __name__ == "__main__":
     parser.add_argument("--agent", default="andy", help="Agent name (default: andy)")
     parser.add_argument("--model", default="openai:gpt-4.1-nano", help="PydanticAI model string")
     parser.add_argument("--server", default="http://localhost:8080", help="MindServer URL")
-    parser.add_argument("--mode", default="agentic", choices=["prompt", "agentic"],
-                        help="Brain mode: 'prompt' (Phase 1) or 'agentic' (Phase 2, default)")
+    parser.add_argument("--mode", default="agent", choices=["prompt", "agentic", "agent"],
+                        help="Brain mode: 'prompt' (Phase 1), 'agentic' (Phase 2), 'agent' (Phase 3, default)")
     args = parser.parse_args()
 
     try:

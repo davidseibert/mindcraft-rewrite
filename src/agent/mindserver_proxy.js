@@ -93,8 +93,8 @@ class MindServerProxy {
             this._brainConnected = data.connected;
             this._brainMode = data.connected ? (data.mode || 'prompt') : null;
             console.log(`Brain status: ${data.connected ? 'connected' : 'disconnected'} (mode=${this._brainMode})`);
-            // If brain just connected in agentic mode and self-prompter is active, forward to Python
-            if (data.connected && this._brainMode === 'agentic' && this.agent?.self_prompter?.isActive()) {
+            // If brain just connected in agentic/agent mode and self-prompter is active, forward to Python
+            if (data.connected && (this._brainMode === 'agentic' || this._brainMode === 'agent') && this.agent?.self_prompter?.isActive()) {
                 console.log('Forwarding active self-prompter to Python brain');
                 this.sendBrainSelfPromptStart(this.agent.name, this.agent.self_prompter.prompt);
             }
@@ -250,7 +250,7 @@ class MindServerProxy {
         return this._brainMode;
     }
 
-    sendBrainHandleMessage(agentName, requestId, source, message, maxResponses, history, behaviorLog, handleSettings, commandList, timeoutMs = 120000) {
+    sendBrainHandleMessage(agentName, requestId, source, message, maxResponses, history, behaviorLog, handleSettings, commandList, blockedCommands = [], timeoutMs = 120000) {
         return new Promise((resolve, reject) => {
             const timer = setTimeout(() => {
                 this._pendingBrainHandleMessages.delete(requestId);
@@ -269,6 +269,7 @@ class MindServerProxy {
                 behavior_log: behaviorLog,
                 settings: handleSettings,
                 command_list: commandList,
+                blocked_commands: blockedCommands,
             });
         });
     }

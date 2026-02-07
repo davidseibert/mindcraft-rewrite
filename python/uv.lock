@@ -1507,8 +1507,10 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
+    { name = "logfire" },
     { name = "pydantic" },
     { name = "pydantic-ai" },
+    { name = "pydantic-evals" },
     { name = "python-socketio", extra = ["asyncio-client"] },
 ]
 
@@ -1521,8 +1523,10 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aiohttp", specifier = ">=3.9" },
+    { name = "logfire", extras = ["openai"], specifier = ">=4.22.0" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "pydantic-ai", specifier = ">=0.1" },
+    { name = "pydantic-evals", specifier = ">=0.1" },
     { name = "python-socketio", extras = ["asyncio-client"], specifier = ">=5.10" },
 ]
 

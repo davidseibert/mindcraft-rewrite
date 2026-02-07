@@ -61,6 +61,7 @@ class BrainHandleMessage(BaseModel):
     behavior_log: str
     settings: HandleMessageSettings
     command_list: list[CommandInfo]
+    blocked_commands: list[str] = []
 
 
 class BrainHandleMessageDone(BaseModel):

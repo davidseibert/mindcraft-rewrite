@@ -15,7 +15,8 @@ export class SelfPrompter {
     }
 
     _isBrainAgentic() {
-        return serverProxy.hasBrainConnected() && serverProxy.getBrainMode() === 'agentic';
+        const mode = serverProxy.getBrainMode();
+        return serverProxy.hasBrainConnected() && (mode === 'agentic' || mode === 'agent');
     }
 
     start(prompt) {

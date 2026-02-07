@@ -308,8 +308,9 @@ export class Agent {
             behavior_log = 'Recent behaviors log: \n' + behavior_log;
         }
 
-        // Delegate to Python brain if in agentic mode
-        if (serverProxy.hasBrainConnected() && serverProxy.getBrainMode() === 'agentic') {
+        // Delegate to Python brain if in agentic mode or agent mode
+        const brainMode = serverProxy.getBrainMode();
+        if (serverProxy.hasBrainConnected() && (brainMode === 'agentic' || brainMode === 'agent')) {
             try {
                 const requestId = randomUUID();
                 const history = this.history.getHistory();
@@ -318,13 +319,14 @@ export class Agent {
                     show_command_syntax: settings.show_command_syntax || 'full',
                 };
                 const commandList = getCommandList();
+                const blockedCommands = this.blocked_actions || [];
 
                 if (!self_prompt && this.self_prompter.isActive())
                     max_responses = 1;
 
                 const result = await serverProxy.sendBrainHandleMessage(
                     this.name, requestId, source, message,
-                    max_responses, history, behavior_log, handleSettings, commandList
+                    max_responses, history, behavior_log, handleSettings, commandList, blockedCommands
                 );
                 this.history.save();
                 return result.used_command;

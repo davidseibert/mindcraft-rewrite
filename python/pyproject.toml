@@ -8,6 +8,8 @@ dependencies = [
     "python-socketio[asyncio_client]>=5.10",
     "aiohttp>=3.9",
     "pydantic-ai>=0.1",
+    "pydantic-evals>=0.1",
+    "logfire[openai]>=4.22.0",
 ]
 
 [build-system]
