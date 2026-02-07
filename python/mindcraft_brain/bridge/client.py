@@ -243,6 +243,48 @@ class MindcraftBridge:
             self._pending_server_commands.pop(request_id, None)
             logger.warning("Server command timed out: %s", command)
 
+    # --- Agent lifecycle ---
+
+    async def create_agent(
+        self, settings: dict[str, Any], timeout: float = 60
+    ) -> None:
+        """Create a new agent via MindServer's create-agent event.
+
+        Args:
+            settings: Agent settings dict (must include ``profile`` with at least ``name``).
+            timeout: Seconds to wait for the server callback.
+
+        Raises:
+            RuntimeError: If the server returns an error.
+        """
+        result = await self.sio.call("create-agent", settings, timeout=timeout)
+        if isinstance(result, dict) and result.get("error"):
+            raise RuntimeError(result["error"])
+
+    async def destroy_agent(self, agent_name: str) -> None:
+        """Destroy an agent (fire-and-forget)."""
+        await self.sio.emit("destroy-agent", agent_name)
+        logger.info("Sent destroy-agent for %s", agent_name)
+
+    async def wait_for_agent_in_game(
+        self, agent_name: str, timeout: float = 120, poll_interval: float = 2.0
+    ) -> None:
+        """Poll agent_statuses until the named agent shows ``in_game=True``.
+
+        Raises:
+            TimeoutError: If the agent doesn't appear in time.
+        """
+        deadline = asyncio.get_event_loop().time() + timeout
+        while asyncio.get_event_loop().time() < deadline:
+            for status in self.agent_statuses:
+                if status.name == agent_name and status.in_game:
+                    logger.info("Agent %s is in game", agent_name)
+                    return
+            await asyncio.sleep(poll_interval)
+        raise TimeoutError(
+            f"Agent {agent_name!r} did not appear in game within {timeout}s"
+        )
+
     # --- Utility ---
 
     async def wait_for_state(self, timeout: float = 10.0) -> dict[str, AgentFullState]:

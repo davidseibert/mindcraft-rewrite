@@ -17,6 +17,19 @@ from pydantic_evals.evaluators import Evaluator, EvaluatorContext
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_AGENT_NAMES = [
+    "andy", "jill", "bob", "sally", "mike",
+    "laura", "john", "emma", "tom", "kate",
+]
+
+
+class AgentTaskData(BaseModel):
+    """Per-agent fields for a multi-agent task."""
+    name: str
+    goal: str
+    initial_inventory: dict[str, Any] = {}
+    blocked_actions: list[str] = []
+
 
 class TaskInputs(BaseModel):
     """Inputs for a single eval task."""
@@ -25,6 +38,9 @@ class TaskInputs(BaseModel):
     blocked_actions: list[str] = []
     timeout: float = 300
     task_type: str = "techtree"
+    agent_count: int = 1
+    agents: list[AgentTaskData] = []
+    conversation: str | None = None
 
 
 class TaskExpected(BaseModel):
@@ -39,6 +55,7 @@ class TaskOutput(BaseModel):
     inventory: dict[str, int] = {}
     used_command: bool = False
     error: str | None = None
+    per_agent_inventory: dict[str, dict[str, int]] = {}
 
 
 class TaskSuccessEvaluator(Evaluator[TaskInputs, TaskOutput, TaskExpected]):
@@ -52,7 +69,7 @@ class TaskSuccessEvaluator(Evaluator[TaskInputs, TaskOutput, TaskExpected]):
         if ctx.output.success:
             return 1.0
 
-        # If we have a target, check the inventory
+        # If we have a target, check the combined inventory
         if ctx.expected_output and ctx.expected_output.target:
             target = ctx.expected_output.target
             needed = ctx.expected_output.number_of_target
@@ -71,6 +88,51 @@ class TaskSuccessEvaluator(Evaluator[TaskInputs, TaskOutput, TaskExpected]):
 
         # No target specified — success if any command was used
         return 1.0 if ctx.output.used_command else 0.0
+
+
+def _extract_agent_data(
+    task_def: dict[str, Any], agent_count: int
+) -> list[AgentTaskData]:
+    """Extract per-agent data from a task definition."""
+    goal_raw = task_def.get("goal", "")
+    blocked_raw = task_def.get("blocked_actions", {})
+    inventory_raw = task_def.get("initial_inventory", {})
+
+    agents: list[AgentTaskData] = []
+    for i in range(agent_count):
+        idx = str(i)
+        name = DEFAULT_AGENT_NAMES[i] if i < len(DEFAULT_AGENT_NAMES) else f"agent_{i}"
+
+        # Goal: string (shared) or dict keyed by index
+        if isinstance(goal_raw, dict):
+            agent_goal = goal_raw.get(idx, str(goal_raw))
+        else:
+            agent_goal = goal_raw
+
+        # Blocked actions: list (shared) or dict keyed by index
+        if isinstance(blocked_raw, dict):
+            agent_blocked = blocked_raw.get(idx, [])
+        elif isinstance(blocked_raw, list):
+            agent_blocked = blocked_raw
+        else:
+            agent_blocked = []
+
+        # Inventory: flat dict (shared, only for agent 0) or dict-of-dicts keyed by index
+        if inventory_raw and isinstance(next(iter(inventory_raw.values()), None), dict):
+            agent_inventory = inventory_raw.get(idx, {})
+        elif i == 0:
+            agent_inventory = inventory_raw
+        else:
+            agent_inventory = {}
+
+        agents.append(AgentTaskData(
+            name=name,
+            goal=agent_goal,
+            initial_inventory=agent_inventory,
+            blocked_actions=agent_blocked,
+        ))
+
+    return agents
 
 
 def load_task_dataset(task_json_path: str | Path) -> Dataset[TaskInputs, TaskOutput, TaskExpected]:
@@ -94,31 +156,18 @@ def load_task_dataset(task_json_path: str | Path) -> Dataset[TaskInputs, TaskOut
             logger.debug("Skipping debug task: %s", task_id)
             continue
 
-        # Skip multi-agent tasks (eval runs a single agent)
-        if task_def.get("agent_count", 1) > 1:
-            logger.debug("Skipping multi-agent task: %s", task_id)
-            continue
+        agent_count = task_def.get("agent_count", 1)
+        agents = _extract_agent_data(task_def, agent_count)
 
-        # Extract goal (may be string or dict for multi-agent)
-        goal = task_def.get("goal", "")
-        if isinstance(goal, dict):
-            goal = goal.get("0", str(goal))
-
-        # Extract blocked actions for agent 0
-        blocked = task_def.get("blocked_actions", {})
-        if isinstance(blocked, dict):
-            blocked = blocked.get("0", [])
-        elif not isinstance(blocked, list):
-            blocked = []
-
-        # Extract initial inventory for agent 0
-        inventory = task_def.get("initial_inventory", {})
-        if inventory and isinstance(next(iter(inventory.values()), None), dict):
-            # Multi-agent format: {"0": {...}, "1": {...}}
-            inventory = inventory.get("0", {})
+        # Top-level fields reflect agent 0 for backward compat
+        agent0 = agents[0] if agents else None
+        goal = agent0.goal if agent0 else ""
+        inventory = agent0.initial_inventory if agent0 else {}
+        blocked = agent0.blocked_actions if agent0 else []
 
         timeout = task_def.get("timeout", 300)
         task_type = task_def.get("type", "techtree")
+        conversation = task_def.get("conversation")
 
         inputs = TaskInputs(
             goal=goal,
@@ -126,6 +175,9 @@ def load_task_dataset(task_json_path: str | Path) -> Dataset[TaskInputs, TaskOut
             blocked_actions=blocked,
             timeout=timeout,
             task_type=task_type,
+            agent_count=agent_count,
+            agents=agents,
+            conversation=conversation,
         )
 
         # Expected output
@@ -138,7 +190,7 @@ def load_task_dataset(task_json_path: str | Path) -> Dataset[TaskInputs, TaskOut
                 name=task_id,
                 inputs=inputs,
                 expected_output=expected,
-                metadata={"type": task_type},
+                metadata={"type": task_type, "agent_count": agent_count},
             )
         )
 
