@@ -29,7 +29,7 @@ from mindcraft_brain.evals.task_eval import (
 )
 from run_eval import run_single_task
 
-DEFAULT_MODEL = "openai:gpt-4.1-nano"
+DEFAULT_MODEL = "gateway/openai:gpt-4.1-nano"
 AGENT_NAME = "andy"
 PROFILE_PATH = "../andy.json"
 SERVER_URL = "http://localhost:8080"

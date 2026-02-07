@@ -237,7 +237,7 @@ async def main(task_path: str, model: str, profile_path: str, server_url: str) -
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run Mindcraft task evals")
     parser.add_argument("--task_path", required=True, help="Path to task JSON file")
-    parser.add_argument("--model", default="openai:gpt-4.1-nano", help="PydanticAI model string")
+    parser.add_argument("--model", default="gateway/openai:gpt-4.1-nano", help="PydanticAI model string")
     parser.add_argument(
         "--profile", default="andy.json",
         help="Path to base profile JSON (default: andy.json in project root)",

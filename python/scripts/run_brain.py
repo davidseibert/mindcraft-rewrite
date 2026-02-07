@@ -249,7 +249,7 @@ if __name__ == "__main__":
         help="Path to profile JSON (agent mode: creates/destroys agent automatically)",
     )
     parser.add_argument(
-        "--model", default="openai:gpt-4.1-nano", help="PydanticAI model string"
+        "--model", default="gateway/openai:gpt-4.1-nano", help="PydanticAI model string"
     )
     parser.add_argument(
         "--server", default="http://localhost:8080", help="MindServer URL"
