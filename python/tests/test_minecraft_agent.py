@@ -8,6 +8,7 @@ import pytest
 from pydantic_ai.models.test import TestModel
 
 from mindcraft_brain.agent.minecraft_agent import (
+    TOOL_USE_SYSTEM_TEMPLATE,
     MinecraftAgent,
     _history_to_chat_dicts,
     _run_used_tools,
@@ -140,3 +141,55 @@ async def test_request_build_prompt(mock_bridge):
 
     prompt = await agent._request_build_prompt()
     assert prompt == "You are a helpful Minecraft bot."
+
+
+@pytest.mark.asyncio
+async def test_request_build_prompt_sends_template(mock_bridge):
+    """Verify _request_build_prompt includes a template field with tool-use language."""
+    agent = _make_agent(mock_bridge)
+    emitted_data = {}
+
+    async def capture_emit(event, data):
+        if event == "brain-build-prompt":
+            emitted_data.update(data)
+            req_id = data["id"]
+            future = agent.bridge._pending_build_prompts.get(req_id)
+            if future and not future.done():
+                future.set_result("Built prompt")
+
+    mock_bridge.sio.emit = capture_emit
+
+    await agent._request_build_prompt()
+
+    # Template field must be present
+    assert "template" in emitted_data
+    template = emitted_data["template"]
+
+    # Must include game-state variables
+    assert "$NAME" in template
+    assert "$STATS" in template
+    assert "$INVENTORY" in template
+    assert "$MEMORY" in template
+
+    # Must NOT include old command-docs/examples variables
+    assert "$COMMAND_DOCS" not in template
+    assert "$EXAMPLES" not in template
+
+    # Must NOT contain old !commandName syntax
+    assert "!commandName" not in template
+
+
+def test_tool_use_template_no_bang_syntax():
+    """The TOOL_USE_SYSTEM_TEMPLATE must not use !commandName syntax."""
+    assert "!commandName" not in TOOL_USE_SYSTEM_TEMPLATE
+    assert "$COMMAND_DOCS" not in TOOL_USE_SYSTEM_TEMPLATE
+    assert "$EXAMPLES" not in TOOL_USE_SYSTEM_TEMPLATE
+    assert "calling tools" in TOOL_USE_SYSTEM_TEMPLATE
+
+
+def test_self_prompt_text_no_bang_syntax():
+    """Self-prompt strings in the module must not reference !commandName."""
+    import inspect
+    source = inspect.getsource(MinecraftAgent)
+    assert "!commandName" not in source
+    assert "call a tool" in source

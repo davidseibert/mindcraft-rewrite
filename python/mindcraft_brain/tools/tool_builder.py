@@ -122,11 +122,11 @@ def build_tools(
         fn = _make_tool_fn(cmd, execute_fn)
         schema = build_json_schema(cmd)
 
-        tool = Tool(
+        tool = Tool.from_schema(
             function=fn,
             name=cmd.name,
             description=cmd.description,
-            takes_ctx=False,
+            json_schema=schema,
         )
         tools.append(tool)
 

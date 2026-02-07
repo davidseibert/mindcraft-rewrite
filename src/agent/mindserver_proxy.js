@@ -114,10 +114,14 @@ class MindServerProxy {
         this.socket.on('brain-build-prompt', async (data) => {
             try {
                 const history = data.history || [];
+                const template = data.template || this.agent.prompter.profile.conversing;
+                const examples = template.includes('$EXAMPLES')
+                    ? this.agent.prompter.convo_examples
+                    : null;
                 const systemPrompt = await this.agent.prompter.replaceStrings(
-                    this.agent.prompter.profile.conversing,
+                    template,
                     history,
-                    this.agent.prompter.convo_examples
+                    examples
                 );
                 this.socket.emit('brain-build-prompt-result', {
                     id: data.id,

@@ -76,6 +76,7 @@ class BrainBuildPrompt(BaseModel):
     id: str
     agent_name: str
     history: list[ChatMessage]
+    template: str | None = None
 
 
 class BrainBuildPromptResult(BaseModel):

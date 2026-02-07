@@ -32,6 +32,25 @@ logger = logging.getLogger(__name__)
 SELF_PROMPT_COOLDOWN = 2.0
 MAX_NO_COMMAND = 3
 
+# System prompt template for PydanticAI tool-use mode.
+# Replaces the `conversing` template from _default.json:
+#   - $COMMAND_DOCS removed (PydanticAI provides tool schemas natively)
+#   - $EXAMPLES removed (all examples use old !command() syntax)
+#   - Instructs the LLM to call tools directly instead of writing command text
+TOOL_USE_SYSTEM_TEMPLATE = (
+    "You are an AI Minecraft bot named $NAME that can converse with players, "
+    "see, move, mine, build, and interact with the world by calling tools.\n"
+    "$SELF_PROMPT Be a friendly, casual, effective, and efficient robot. "
+    "Be very brief in your responses, don't apologize constantly, don't give "
+    "instructions or make lists unless asked, and don't refuse requests. "
+    "Don't pretend to act, call tools immediately when requested. "
+    "Use your tools directly \u2014 do not write command text like !name(...) in your responses. "
+    "Respond only as $NAME, never output '(FROM OTHER BOT)' or pretend to be someone else. "
+    "If you have nothing to say or do, respond with just a tab '\\t'. "
+    "This is extremely important to me, take a deep breath and have fun :)\n"
+    "Summarized memory:'$MEMORY'\n$STATS\n$INVENTORY\nConversation Begin:"
+)
+
 
 class MinecraftAgent:
     """Persistent PydanticAI agent that treats JS/mineflayer as a passive body."""
@@ -105,7 +124,7 @@ class MinecraftAgent:
 
                 prompt = (
                     f"You are self-prompting with the goal: '{goal}'. "
-                    f"Your next response MUST contain a command with this syntax: !commandName. Respond:"
+                    f"Your next response MUST call a tool to make progress. Respond:"
                 )
 
                 try:
@@ -175,7 +194,7 @@ class MinecraftAgent:
             while self._self_prompt_active and self.goal:
                 prompt = (
                     f"You are self-prompting with the goal: '{self.goal}'. "
-                    f"Your next response MUST contain a command with this syntax: !commandName. Respond:"
+                    f"Your next response MUST call a tool to make progress. Respond:"
                 )
                 result = await self.agent.run(
                     prompt,
@@ -253,6 +272,7 @@ class MinecraftAgent:
                 "id": request_id,
                 "agent_name": self.agent_name,
                 "history": history_dicts,
+                "template": TOOL_USE_SYSTEM_TEMPLATE,
             },
         )
 
