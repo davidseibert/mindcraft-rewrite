@@ -1,8 +1,8 @@
 """Run Mindcraft task evals using pydantic_evals.
 
 Usage:
-    cd python && doppler run -- uv run python scripts/run_eval.py \\
-        --task_path ../tasks/example_tasks.json \\
+    cd python && doppler run -- uv run python scripts/run_eval.py \
+        --task_path ../tasks/example_tasks.json \
         --model openai:gpt-4.1-nano
 
 This requires a running MindServer + Minecraft server.
@@ -14,10 +14,16 @@ import argparse
 import asyncio
 import logging
 
+import logfire
+
+logfire.configure(send_to_logfire="if-token-present")
+logfire.instrument_pydantic_ai()
+
+from pydantic_evals import set_eval_attribute
+
 from mindcraft_brain.agent.minecraft_agent import MinecraftAgent
 from mindcraft_brain.bridge.client import MindcraftBridge
 from mindcraft_brain.evals.task_eval import (
-    TaskExpected,
     TaskInputs,
     TaskOutput,
     load_task_dataset,
@@ -37,6 +43,9 @@ async def run_single_task(
     server_url: str,
 ) -> TaskOutput:
     """Run a single task and return the output."""
+    set_eval_attribute("agent_name", agent_name)
+    set_eval_attribute("model", model)
+
     bridge = MindcraftBridge(server_url=server_url)
     try:
         await bridge.connect()
@@ -61,11 +70,11 @@ async def run_single_task(
         inventory: dict[str, int] = {}
         if agent_name in states:
             state = states[agent_name]
-            if hasattr(state, "inventory") and state.inventory:
+            if state.inventory and state.inventory.counts:
                 inventory = {
-                    item.name: item.count
-                    for item in state.inventory
-                    if item.count > 0
+                    name: count
+                    for name, count in state.inventory.counts.items()
+                    if count > 0
                 }
 
         return TaskOutput(
@@ -85,18 +94,15 @@ async def main(task_path: str, model: str, agent_name: str, server_url: str) -> 
     dataset = load_task_dataset(task_path)
     logger.info("Loaded %d tasks from %s", len(dataset.cases), task_path)
 
-    for case in dataset.cases:
-        logger.info("=" * 60)
-        logger.info("Running task: %s", case.name)
-        logger.info("Goal: %s", case.inputs.goal)
-        logger.info("=" * 60)
+    async def task(inputs: TaskInputs) -> TaskOutput:
+        return await run_single_task(inputs, model, agent_name, server_url)
 
-        output = await run_single_task(
-            case.inputs, model, agent_name, server_url,
-        )
-
-        logger.info("Task %s result: success=%s, used_command=%s, error=%s",
-                     case.name, output.success, output.used_command, output.error)
+    report = await dataset.evaluate(
+        task=task,
+        name="mindcraft-eval",
+        max_concurrency=1,
+    )
+    report.print(include_output=True, include_expected_output=True)
 
 
 if __name__ == "__main__":
