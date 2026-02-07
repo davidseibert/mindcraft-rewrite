@@ -33,6 +33,7 @@ async def main(
     mode: str,
     bots_dir: str = "./bots",
     load_mem: bool = False,
+    initial_focus: str = "gather",
 ) -> None:
     bridge = MindcraftBridge(server_url=server_url)
 
@@ -46,7 +47,7 @@ async def main(
         logger.info("Registering as brain for agent: %s (mode=%s)", agent_name, mode)
         await bridge.register_as_brain(agent_name, mode=mode)
 
-        mc_agent = MinecraftAgent(bridge, model, agent_name, bots_dir=bots_dir)
+        mc_agent = MinecraftAgent(bridge, model, agent_name, bots_dir=bots_dir, initial_focus=initial_focus)
 
         if load_mem:
             data = mc_agent.conversation.load()
@@ -143,9 +144,12 @@ if __name__ == "__main__":
                         help="Brain mode: 'prompt' (Phase 1), 'agentic' (Phase 2), 'agent' (Phase 3, default)")
     parser.add_argument("--bots-dir", default="./bots", help="Path to bots directory (default: ./bots)")
     parser.add_argument("--load-mem", action="store_true", help="Load memory from bots/<name>/memory.json on start")
+    parser.add_argument("--focus", default="gather",
+                        choices=["gather", "craft", "build", "combat", "manage", "converse", "control"],
+                        help="Initial focus area (default: gather)")
     args = parser.parse_args()
 
     try:
-        asyncio.run(main(args.agent, args.model, args.server, args.mode, args.bots_dir, args.load_mem))
+        asyncio.run(main(args.agent, args.model, args.server, args.mode, args.bots_dir, args.load_mem, args.focus))
     except KeyboardInterrupt:
         logger.info("Brain stopped by user.")

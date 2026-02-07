@@ -15,6 +15,13 @@ from mindcraft_brain.agent.minecraft_agent import (
 )
 from mindcraft_brain.history.conversation import ConversationHistory
 from mindcraft_brain.tools.commands import ALL_COMMANDS
+from mindcraft_brain.tools.focus import (
+    DEFAULT_FOCUS,
+    FOCUS_AREAS,
+    build_all_focused_tool_sets,
+    get_tools_for_focus,
+    make_set_focus_tool,
+)
 
 # Use PydanticAI TestModel to avoid needing real API keys
 TEST_MODEL = TestModel()
@@ -43,15 +50,18 @@ def _make_agent(mock_bridge, tmp_bots_dir=None, **kwargs):
     agent.agent_name = kwargs.get("agent_name", "andy")
     agent.model = "test"
 
-    from mindcraft_brain.tools.commands import ALL_COMMANDS
-    from mindcraft_brain.tools.tool_builder import build_tools, filter_commands
-
     blocked = kwargs.get("blocked_commands")
-    available = filter_commands(ALL_COMMANDS, blocked)
-    agent.tools = build_tools(available, agent._execute_command)
+    initial_focus = kwargs.get("initial_focus", DEFAULT_FOCUS)
+
+    # Build focus-based tools
+    agent._current_focus = initial_focus
+    agent._focused_tools = build_all_focused_tool_sets(
+        ALL_COMMANDS, agent._execute_command, blocked
+    )
+    agent._set_focus_tool = make_set_focus_tool(agent)
 
     from pydantic_ai import Agent
-    agent.agent = Agent(TEST_MODEL, tools=agent.tools)
+    agent.agent = Agent(TEST_MODEL)
 
     bots_dir = tmp_bots_dir or "./bots"
     agent.conversation = ConversationHistory(
@@ -61,6 +71,7 @@ def _make_agent(mock_bridge, tmp_bots_dir=None, **kwargs):
     from mindcraft_brain.history.memory_bank import MemoryBank
     agent.memory_bank = MemoryBank()
 
+    agent._command_lock = asyncio.Lock()
     agent._system_prompt = ""
     agent.goal = None
     agent._self_prompt_task = None
@@ -69,17 +80,53 @@ def _make_agent(mock_bridge, tmp_bots_dir=None, **kwargs):
     return agent
 
 
-def test_agent_creates_tools(mock_bridge):
+def test_agent_creates_focused_tools(mock_bridge):
+    """Agent creates tool sets for each focus area, not all 55 at once."""
     agent = _make_agent(mock_bridge)
-    assert len(agent.tools) == len(ALL_COMMANDS)
+    # Should have one tool set per focus area
+    assert set(agent._focused_tools.keys()) == set(FOCUS_AREAS.keys())
+    # Default focus should have fewer tools than ALL_COMMANDS
+    default_tools = agent._focused_tools[DEFAULT_FOCUS]
+    assert len(default_tools) < len(ALL_COMMANDS)
+
+
+def test_agent_default_focus(mock_bridge):
+    """Agent defaults to the DEFAULT_FOCUS."""
+    agent = _make_agent(mock_bridge)
+    assert agent._current_focus == DEFAULT_FOCUS
+
+
+def test_agent_custom_initial_focus(mock_bridge):
+    """Agent can be initialized with a custom focus."""
+    agent = _make_agent(mock_bridge, initial_focus="craft")
+    assert agent._current_focus == "craft"
+
+
+def test_agent_get_current_tools_includes_set_focus(mock_bridge):
+    """_get_current_tools includes the setFocus meta-tool."""
+    agent = _make_agent(mock_bridge)
+    tools = agent._get_current_tools()
+    tool_names = {t.name for t in tools}
+    assert "setFocus" in tool_names
+
+
+def test_agent_get_current_tools_count(mock_bridge):
+    """_get_current_tools returns focus tools + setFocus."""
+    agent = _make_agent(mock_bridge)
+    tools = agent._get_current_tools()
+    expected_count = len(get_tools_for_focus(DEFAULT_FOCUS)) + 1  # +1 for setFocus
+    assert len(tools) == expected_count
 
 
 def test_agent_filters_blocked_commands(mock_bridge):
-    agent = _make_agent(mock_bridge, blocked_commands=["newAction", "stop"])
-    assert len(agent.tools) == len(ALL_COMMANDS) - 2
-    tool_names = {t.name for t in agent.tools}
-    assert "newAction" not in tool_names
-    assert "stop" not in tool_names
+    """Blocked commands are excluded from all focus areas."""
+    agent = _make_agent(mock_bridge, blocked_commands=["stats", "collectBlocks"])
+    for focus, tools in agent._focused_tools.items():
+        tool_names = {t.name for t in tools}
+        assert "stats" not in tool_names, f"stats found in focus '{focus}'"
+        # collectBlocks only in focuses that include it
+        if "collectBlocks" in {t.name for t in tools}:
+            pytest.fail(f"collectBlocks found in focus '{focus}'")
 
 
 def test_agent_has_persistent_history(mock_bridge):
@@ -210,4 +257,4 @@ def test_self_prompt_text_no_bang_syntax():
     import inspect
     source = inspect.getsource(MinecraftAgent)
     assert "!commandName" not in source
-    assert "call a tool" in source
+    assert "make progress" in source

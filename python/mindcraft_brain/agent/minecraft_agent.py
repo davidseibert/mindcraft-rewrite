@@ -21,7 +21,12 @@ from pydantic_ai.messages import (
 from mindcraft_brain.history.conversation import ConversationHistory, messages_to_chat_dicts
 from mindcraft_brain.history.memory_bank import MemoryBank
 from mindcraft_brain.tools.commands import ALL_COMMANDS
-from mindcraft_brain.tools.tool_builder import build_tools, filter_commands
+from mindcraft_brain.tools.focus import (
+    DEFAULT_FOCUS,
+    FOCUS_AREAS,
+    build_all_focused_tool_sets,
+    make_set_focus_tool,
+)
 
 if TYPE_CHECKING:
     from mindcraft_brain.bridge.client import MindcraftBridge
@@ -46,6 +51,16 @@ TOOL_USE_SYSTEM_TEMPLATE = (
     "Use your tools directly \u2014 do not write command text like !name(...) in your responses. "
     "Respond only as $NAME, never output '(FROM OTHER BOT)' or pretend to be someone else. "
     "If you have nothing to say or do, respond with just a tab '\\t'. "
+    "IMPORTANT: Call only ONE action tool per response. You may call query tools "
+    "(stats, inventory, nearbyBlocks, craftable, etc.) alongside it, but never "
+    "multiple actions \u2014 the bot can only do one physical thing at a time. "
+    "Before gathering resources, check your inventory to avoid collecting items "
+    "you already have. Use getCraftingPlan before complex crafting to know exactly "
+    "what materials you need. Use setFocus to switch tool categories when needed "
+    "(e.g. setFocus('craft') when ready to craft).\n"
+    "Key Minecraft tips: Mining stone gives cobblestone. A wooden pickaxe mines "
+    "stone/coal. A stone pickaxe mines iron ore. Smelt iron ore in a furnace "
+    "(needs fuel like coal/charcoal/logs) to get iron ingots.\n"
     "This is extremely important to me, take a deep breath and have fun :)\n"
     "Summarized memory:'$MEMORY'\n$STATS\n$INVENTORY\nConversation Begin:"
 )
@@ -61,17 +76,21 @@ class MinecraftAgent:
         agent_name: str,
         blocked_commands: list[str] | None = None,
         bots_dir: str = "./bots",
+        initial_focus: str = DEFAULT_FOCUS,
     ) -> None:
         self.bridge = bridge
         self.agent_name = agent_name
         self.model = model
 
-        # Build tools from the command registry
-        available = filter_commands(ALL_COMMANDS, blocked_commands)
-        self.tools = build_tools(available, self._execute_command)
+        # Focus-based tool selection
+        self._current_focus: str = initial_focus
+        self._focused_tools = build_all_focused_tool_sets(
+            ALL_COMMANDS, self._execute_command, blocked_commands
+        )
+        self._set_focus_tool = make_set_focus_tool(self)
 
-        # Create the persistent PydanticAI agent
-        self.agent = Agent(model, tools=self.tools)
+        # Create the persistent PydanticAI agent (tools swapped per-run via override)
+        self.agent = Agent(model)
 
         # Conversation history with summarization and persistence
         self.conversation = ConversationHistory(agent_name, model, bots_dir)
@@ -82,21 +101,32 @@ class MinecraftAgent:
         # System prompt — built via JS round-trip on connect
         self._system_prompt: str = ""
 
+        # Serialize command execution — Minecraft can only run one action at a
+        # time.  Without this lock, parallel tool calls from the LLM would
+        # interrupt each other on the JS side (returning undefined).
+        self._command_lock = asyncio.Lock()
+
         # Self-prompting state
         self.goal: str | None = None
         self._self_prompt_task: asyncio.Task[None] | None = None
         self._self_prompt_active = False
         self._deadline: float | None = None
 
+    def _get_current_tools(self) -> list:
+        """Return the tool list for the current focus (+ setFocus meta-tool)."""
+        return self._focused_tools[self._current_focus] + [self._set_focus_tool]
+
     async def handle_message(self, source: str, message: str) -> str:
         """Process an incoming message. Returns the agent's text response."""
         logger.info("handle_message from %s: %s", source, message[:100])
 
-        result = await self.agent.run(
-            message,
-            message_history=self.conversation.messages,
-            instructions=self._system_prompt,
-        )
+        tools = self._get_current_tools()
+        with self.agent.override(tools=tools):
+            result = await self.agent.run(
+                message,
+                message_history=self.conversation.messages,
+                instructions=self._system_prompt,
+            )
 
         # Update persistent history with all messages from this run
         await self.conversation.update_from_result(result.all_messages())
@@ -131,18 +161,21 @@ class MinecraftAgent:
 
                 prompt = (
                     f"You are self-prompting with the goal: '{goal}'. "
-                    f"Your next response MUST call a tool to make progress. Respond:"
+                    f"Check your inventory first, then decide the single next "
+                    f"step to make progress. Do not repeat completed actions. Respond:"
                 )
 
                 try:
-                    result = await asyncio.wait_for(
-                        self.agent.run(
-                            prompt,
-                            message_history=self.conversation.messages,
-                            instructions=self._system_prompt,
-                        ),
-                        timeout=min(remaining, 120),
-                    )
+                    tools = self._get_current_tools()
+                    with self.agent.override(tools=tools):
+                        result = await asyncio.wait_for(
+                            self.agent.run(
+                                prompt,
+                                message_history=self.conversation.messages,
+                                instructions=self._system_prompt,
+                            ),
+                            timeout=min(remaining, 120),
+                        )
                 except asyncio.TimeoutError:
                     logger.warning("Agent run timed out")
                     break
@@ -202,13 +235,16 @@ class MinecraftAgent:
             while self._self_prompt_active and self.goal:
                 prompt = (
                     f"You are self-prompting with the goal: '{self.goal}'. "
-                    f"Your next response MUST call a tool to make progress. Respond:"
+                    f"Check your inventory first, then decide the single next "
+                    f"step to make progress. Do not repeat completed actions. Respond:"
                 )
-                result = await self.agent.run(
-                    prompt,
-                    message_history=self.conversation.messages,
-                    instructions=self._system_prompt,
-                )
+                tools = self._get_current_tools()
+                with self.agent.override(tools=tools):
+                    result = await self.agent.run(
+                        prompt,
+                        message_history=self.conversation.messages,
+                        instructions=self._system_prompt,
+                    )
                 await self.conversation.update_from_result(result.all_messages())
 
                 tool_called = _run_used_tools(result)
@@ -247,36 +283,41 @@ class MinecraftAgent:
         self._system_prompt = await self._request_build_prompt()
 
     async def _execute_command(self, command_name: str, formatted_text: str) -> str | None:
-        """Send a command to JS via bridge, await result."""
-        # Respect task deadline if set, otherwise use 120s default
-        cmd_timeout = 120.0
-        if self._deadline is not None:
-            remaining = self._deadline - asyncio.get_event_loop().time()
-            if remaining <= 0:
-                return "Task timed out."
-            cmd_timeout = min(cmd_timeout, remaining)
+        """Send a command to JS via bridge, await result.
 
-        request_id = str(uuid4())
-        future: asyncio.Future[str | None] = asyncio.get_event_loop().create_future()
-        self.bridge._pending_execute_commands[request_id] = future
+        Uses ``_command_lock`` to serialize execution — Minecraft can only
+        run one action at a time, so parallel tool calls must queue up.
+        """
+        async with self._command_lock:
+            # Respect task deadline if set, otherwise use 120s default
+            cmd_timeout = 120.0
+            if self._deadline is not None:
+                remaining = self._deadline - asyncio.get_event_loop().time()
+                if remaining <= 0:
+                    return "Task timed out."
+                cmd_timeout = min(cmd_timeout, remaining)
 
-        await self.bridge.sio.emit(
-            "brain-execute-command",
-            {
-                "id": request_id,
-                "agent_name": self.agent_name,
-                "command": command_name,
-                "full_response": formatted_text,
-                "source": "system",
-            },
-        )
+            request_id = str(uuid4())
+            future: asyncio.Future[str | None] = asyncio.get_event_loop().create_future()
+            self.bridge._pending_execute_commands[request_id] = future
 
-        try:
-            return await asyncio.wait_for(future, timeout=cmd_timeout)
-        except asyncio.TimeoutError:
-            self.bridge._pending_execute_commands.pop(request_id, None)
-            logger.warning("Command %s timed out after %.0fs", command_name, cmd_timeout)
-            return f"Command timed out after {cmd_timeout:.0f}s."
+            await self.bridge.sio.emit(
+                "brain-execute-command",
+                {
+                    "id": request_id,
+                    "agent_name": self.agent_name,
+                    "command": command_name,
+                    "full_response": formatted_text,
+                    "source": "system",
+                },
+            )
+
+            try:
+                return await asyncio.wait_for(future, timeout=cmd_timeout)
+            except asyncio.TimeoutError:
+                self.bridge._pending_execute_commands.pop(request_id, None)
+                logger.warning("Command %s timed out after %.0fs", command_name, cmd_timeout)
+                return f"Command timed out after {cmd_timeout:.0f}s."
 
     async def _request_build_prompt(self) -> str:
         """Ask JS to build the system prompt via brain-build-prompt round-trip."""
