@@ -290,3 +290,34 @@ def test_self_prompt_text_no_bang_syntax():
     source = inspect.getsource(MinecraftAgent)
     assert "!commandName" not in source
     assert "make progress" in source
+
+
+# --- Skill library integration ---
+
+
+def test_agent_accepts_skill_library(mock_bridge):
+    """Agent can be constructed with a skill_library parameter."""
+    mock_lib = MagicMock()
+    agent = _make_agent(mock_bridge)
+    agent.skill_library = mock_lib
+    assert agent.skill_library is mock_lib
+
+
+@pytest.mark.asyncio
+async def test_init_calls_skill_library_init(mock_bridge):
+    """init() calls skill_library.init() when present."""
+    mock_lib = MagicMock()
+    mock_lib.init = AsyncMock()
+    agent = _make_agent(mock_bridge)
+    agent.skill_library = mock_lib
+
+    await agent.init()
+    mock_lib.init.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_init_works_without_skill_library(mock_bridge):
+    """init() succeeds when no skill_library is set."""
+    agent = _make_agent(mock_bridge)
+    agent.skill_library = None
+    await agent.init()  # Should not raise

@@ -25,6 +25,8 @@ from pydantic_evals import set_eval_attribute
 
 from mindcraft_brain.agent.minecraft_agent import MinecraftAgent
 from mindcraft_brain.bridge.client import MindcraftBridge
+from mindcraft_brain.embeddings.service import EmbeddingService
+from mindcraft_brain.embeddings.skill_library import SkillLibrary
 from mindcraft_brain.evals.task_eval import (
     TaskInputs,
     TaskOutput,
@@ -123,14 +125,22 @@ async def run_single_task(
                     await asyncio.sleep(0.1)
 
         # --- Execution phase ---
-        # Ensure we have state for all agents before building prompts
-        await bridge.wait_for_state()
+        # Set up embedding service + skill library
+        embedding_svc = EmbeddingService()
+        skill_library = SkillLibrary(embedding_service=embedding_svc)
+
+        # Init skill library (embeddings) in parallel with waiting for state
+        await asyncio.gather(
+            skill_library.init(),
+            bridge.wait_for_state(),
+        )
 
         minecraft_agents: list[MinecraftAgent] = []
         for agent_data in inputs.agents:
             agent = MinecraftAgent(
                 bridge, model, agent_data.name,
                 blocked_commands=agent_data.blocked_actions,
+                skill_library=skill_library,
             )
             agent.refresh_system_prompt()
             minecraft_agents.append(agent)

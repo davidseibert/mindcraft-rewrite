@@ -131,6 +131,7 @@ def render_system_prompt(
     agent_name: str,
     memory: str = "",
     goal: str | None = None,
+    code_docs: str = "",
 ) -> str:
     """Replace all ``$VARIABLE`` placeholders in the template.
 
@@ -157,5 +158,6 @@ def render_system_prompt(
     prompt = prompt.replace("$MEMORY", memory)
     prompt = prompt.replace("$SELF_PROMPT", self_prompt)
     prompt = prompt.replace("$ACTION", state.action.current)
+    prompt = prompt.replace("$CODE_DOCS", code_docs)
 
     return prompt

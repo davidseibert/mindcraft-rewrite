@@ -34,12 +34,15 @@ async def main(
     bots_dir: str = "./bots",
     load_mem: bool = False,
     initial_focus: str = "gather",
+    embedding_model: str = "text-embedding-3-small",
 ) -> None:
     bridge = MindcraftBridge(server_url=server_url)
 
     if mode == "agent":
         # Phase 3+: Python-driven agent with native PydanticAI tools
         from mindcraft_brain.agent.minecraft_agent import MinecraftAgent
+        from mindcraft_brain.embeddings.service import EmbeddingService
+        from mindcraft_brain.embeddings.skill_library import SkillLibrary
 
         logger.info("Connecting to MindServer at %s ...", server_url)
         await bridge.connect()
@@ -47,7 +50,15 @@ async def main(
         logger.info("Registering as brain for agent: %s (mode=%s)", agent_name, mode)
         await bridge.register_as_brain(agent_name, mode=mode)
 
-        mc_agent = MinecraftAgent(bridge, model, agent_name, bots_dir=bots_dir, initial_focus=initial_focus)
+        # Set up embedding service + skill library
+        embedding_svc = EmbeddingService(model=embedding_model)
+        skill_library = SkillLibrary(embedding_service=embedding_svc)
+
+        mc_agent = MinecraftAgent(
+            bridge, model, agent_name,
+            bots_dir=bots_dir, initial_focus=initial_focus,
+            skill_library=skill_library,
+        )
 
         if load_mem:
             data = mc_agent.conversation.load()
@@ -56,9 +67,12 @@ async def main(
             else:
                 logger.info("No existing memory file found.")
 
-        # Wait for first state update before building prompt
+        # Init skill library (embeddings) in parallel with waiting for state
         logger.info("Waiting for initial state from JS...")
-        await bridge.wait_for_state()
+        await asyncio.gather(
+            mc_agent.init(),
+            bridge.wait_for_state(),
+        )
         mc_agent.refresh_system_prompt()
         logger.info("System prompt loaded (%d chars)", len(mc_agent._system_prompt))
 
@@ -148,9 +162,14 @@ if __name__ == "__main__":
     parser.add_argument("--focus", default="gather",
                         choices=["gather", "craft", "build", "combat", "manage", "converse", "control"],
                         help="Initial focus area (default: gather)")
+    parser.add_argument("--embedding-model", default="text-embedding-3-small",
+                        help="Embedding model for skill library (default: text-embedding-3-small)")
     args = parser.parse_args()
 
     try:
-        asyncio.run(main(args.agent, args.model, args.server, args.mode, args.bots_dir, args.load_mem, args.focus))
+        asyncio.run(main(
+            args.agent, args.model, args.server, args.mode,
+            args.bots_dir, args.load_mem, args.focus, args.embedding_model,
+        ))
     except KeyboardInterrupt:
         logger.info("Brain stopped by user.")

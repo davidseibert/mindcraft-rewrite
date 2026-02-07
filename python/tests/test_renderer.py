@@ -222,7 +222,7 @@ def test_format_inventory_no_equipment():
 
 TEMPLATE = (
     "You are $NAME. $SELF_PROMPT"
-    "Memory: '$MEMORY'\n$STATS\n$INVENTORY\nAction: $ACTION"
+    "Memory: '$MEMORY'\n$STATS\n$INVENTORY\nAction: $ACTION\n$CODE_DOCS"
 )
 
 
@@ -263,3 +263,22 @@ def test_render_no_unknown_placeholders():
     import re
     remaining = re.findall(r"\$[A-Z_]+", result)
     assert remaining == [], f"Unknown placeholders remain: {remaining}"
+
+
+def test_render_code_docs_replaced():
+    """$CODE_DOCS placeholder is replaced with provided code_docs."""
+    state = _make_state()
+    result = render_system_prompt(
+        TEMPLATE, state, "andy",
+        code_docs="#### RELEVANT CODE DOCS ###\nskills.placeBlock\nPlace a block.",
+    )
+    assert "$CODE_DOCS" not in result
+    assert "#### RELEVANT CODE DOCS ###" in result
+    assert "skills.placeBlock" in result
+
+
+def test_render_code_docs_default_empty():
+    """$CODE_DOCS defaults to empty string when not provided."""
+    state = _make_state()
+    result = render_system_prompt(TEMPLATE, state, "andy")
+    assert "$CODE_DOCS" not in result

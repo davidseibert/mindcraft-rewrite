@@ -28,6 +28,7 @@ from mindcraft_brain.tools.focus import (
 
 if TYPE_CHECKING:
     from mindcraft_brain.bridge.client import MindcraftBridge
+    from mindcraft_brain.embeddings.skill_library import SkillLibrary
 
 logger = logging.getLogger(__name__)
 
@@ -75,10 +76,12 @@ class MinecraftAgent:
         blocked_commands: list[str] | None = None,
         bots_dir: str = "./bots",
         initial_focus: str = DEFAULT_FOCUS,
+        skill_library: SkillLibrary | None = None,
     ) -> None:
         self.bridge = bridge
         self.agent_name = agent_name
         self.model = model
+        self.skill_library = skill_library
 
         # Focus-based tool selection
         self._current_focus: str = initial_focus
@@ -109,6 +112,11 @@ class MinecraftAgent:
         self._self_prompt_task: asyncio.Task[None] | None = None
         self._self_prompt_active = False
         self._deadline: float | None = None
+
+    async def init(self) -> None:
+        """Initialize async components (e.g. skill library embeddings)."""
+        if self.skill_library is not None:
+            await self.skill_library.init()
 
     def _get_current_tools(self) -> list:
         """Return the tool list for the current focus (+ setFocus meta-tool)."""

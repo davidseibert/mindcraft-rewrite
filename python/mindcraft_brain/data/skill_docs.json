@@ -1,0 +1,242 @@
+[
+  {
+    "name": "skills.craftRecipe",
+    "doc": "skills.craftRecipe\nAttempt to craft the given item name from a recipe. May craft many items.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {string} itemName, the item name to craft.\n@returns {Promise<boolean>} true if the recipe was crafted, false otherwise.\n@example\nawait skills.craftRecipe(bot, \"stick\");",
+    "summary": "skills.craftRecipe\nAttempt to craft the given item name from a recipe. May craft many items."
+  },
+  {
+    "name": "skills.wait",
+    "doc": "skills.wait\nWaits for the given number of milliseconds.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {number} milliseconds, the number of milliseconds to wait.\n@returns {Promise<boolean>} true if the wait was successful, false otherwise.\n@example\nawait skills.wait(bot, 1000);",
+    "summary": "skills.wait\nWaits for the given number of milliseconds."
+  },
+  {
+    "name": "skills.smeltItem",
+    "doc": "skills.smeltItem\nPuts 1 coal in furnace and smelts the given item name, waits until the furnace runs out of fuel or input items.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {string} itemName, the item name to smelt. Ores must contain \"raw\" like raw_iron.\n@param {number} num, the number of items to smelt. Defaults to 1.\n@returns {Promise<boolean>} true if the item was smelted, false otherwise. Fail\n@example\nawait skills.smeltItem(bot, \"raw_iron\");\nawait skills.smeltItem(bot, \"beef\");",
+    "summary": "skills.smeltItem\nPuts 1 coal in furnace and smelts the given item name, waits until the furnace runs out of fuel or input items."
+  },
+  {
+    "name": "skills.clearNearestFurnace",
+    "doc": "skills.clearNearestFurnace\nClears the nearest furnace of all items.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@returns {Promise<boolean>} true if the furnace was cleared, false otherwise.\n@example\nawait skills.clearNearestFurnace(bot);",
+    "summary": "skills.clearNearestFurnace\nClears the nearest furnace of all items."
+  },
+  {
+    "name": "skills.attackNearest",
+    "doc": "skills.attackNearest\nAttack mob of the given type.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {string} mobType, the type of mob to attack.\n@param {boolean} kill, whether or not to continue attacking until the mob is dead. Defaults to true.\n@returns {Promise<boolean>} true if the mob was attacked, false if the mob type was not found.\n@example\nawait skills.attackNearest(bot, \"zombie\", true);",
+    "summary": "skills.attackNearest\nAttack mob of the given type."
+  },
+  {
+    "name": "skills.attackEntity",
+    "doc": "skills.attackEntity\nAttack mob of the given type.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {Entity} entity, the entity to attack.\n@returns {Promise<boolean>} true if the entity was attacked, false if interrupted\n@example\nawait skills.attackEntity(bot, entity);",
+    "summary": "skills.attackEntity\nAttack mob of the given type."
+  },
+  {
+    "name": "skills.defendSelf",
+    "doc": "skills.defendSelf\nDefend yourself from all nearby hostile mobs until there are no more.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {number} range, the range to look for mobs. Defaults to 8.\n@returns {Promise<boolean>} true if the bot found any enemies and has killed them, false if no entities were found.\n@example\nawait skills.defendSelf(bot);",
+    "summary": "skills.defendSelf\nDefend yourself from all nearby hostile mobs until there are no more."
+  },
+  {
+    "name": "skills.collectBlock",
+    "doc": "skills.collectBlock\nCollect one of the given block type.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {string} blockType, the type of block to collect.\n@param {number} num, the number of blocks to collect. Defaults to 1.\n@param {list} exclude, a list of positions to exclude from the search. Defaults to null.\n@returns {Promise<boolean>} true if the block was collected, false if the block type was not found.\n@example\nawait skills.collectBlock(bot, \"oak_log\");",
+    "summary": "skills.collectBlock\nCollect one of the given block type."
+  },
+  {
+    "name": "skills.pickupNearbyItems",
+    "doc": "skills.pickupNearbyItems\nPick up all nearby items.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@returns {Promise<boolean>} true if the items were picked up, false otherwise.\n@example\nawait skills.pickupNearbyItems(bot);",
+    "summary": "skills.pickupNearbyItems\nPick up all nearby items."
+  },
+  {
+    "name": "skills.breakBlockAt",
+    "doc": "skills.breakBlockAt\nBreak the block at the given position. Will use the bot's equipped item.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {number} x, the x coordinate of the block to break.\n@param {number} y, the y coordinate of the block to break.\n@param {number} z, the z coordinate of the block to break.\n@returns {Promise<boolean>} true if the block was broken, false otherwise.\n@example\nlet position = world.getPosition(bot);\nawait skills.breakBlockAt(bot, position.x, position.y - 1, position.x);",
+    "summary": "skills.breakBlockAt\nBreak the block at the given position. Will use the bot's equipped item."
+  },
+  {
+    "name": "skills.placeBlock",
+    "doc": "skills.placeBlock\nPlace the given block type at the given position. It will build off from any adjacent blocks. Will fail if there is a block in the way or nothing to build off of.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {string} blockType, the type of block to place, which can be a block or item name.\n@param {number} x, the x coordinate of the block to place.\n@param {number} y, the y coordinate of the block to place.\n@param {number} z, the z coordinate of the block to place.\n@param {string} placeOn, the preferred side of the block to place on. Can be 'top', 'bottom', 'north', 'south', 'east', 'west', or 'side'. Defaults to bottom. Will place on first available side if not possible.\n@param {boolean} dontCheat, overrides cheat mode to place the block normally. Defaults to false.\n@returns {Promise<boolean>} true if the block was placed, false otherwise.\n@example\nlet p = world.getPosition(bot);\nawait skills.placeBlock(bot, \"oak_log\", p.x + 2, p.y, p.x);\nawait skills.placeBlock(bot, \"torch\", p.x + 1, p.y, p.x, 'side');",
+    "summary": "skills.placeBlock\nPlace the given block type at the given position. It will build off from any adjacent blocks. Will fail if there is a block in the way or nothing to build off of."
+  },
+  {
+    "name": "skills.equip",
+    "doc": "skills.equip\nEquip the given item to the proper body part, like tools or armor.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {string} itemName, the item or block name to equip.\n@returns {Promise<boolean>} true if the item was equipped, false otherwise.\n@example\nawait skills.equip(bot, \"iron_pickaxe\");",
+    "summary": "skills.equip\nEquip the given item to the proper body part, like tools or armor."
+  },
+  {
+    "name": "skills.discard",
+    "doc": "skills.discard\nDiscard the given item.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {string} itemName, the item or block name to discard.\n@param {number} num, the number of items to discard. Defaults to -1, which discards all items.\n@returns {Promise<boolean>} true if the item was discarded, false otherwise.\n@example\nawait skills.discard(bot, \"oak_log\");",
+    "summary": "skills.discard\nDiscard the given item."
+  },
+  {
+    "name": "skills.putInChest",
+    "doc": "skills.putInChest\nPut the given item in the nearest chest.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {string} itemName, the item or block name to put in the chest.\n@param {number} num, the number of items to put in the chest. Defaults to -1, which puts all items.\n@returns {Promise<boolean>} true if the item was put in the chest, false otherwise.\n@example\nawait skills.putInChest(bot, \"oak_log\");",
+    "summary": "skills.putInChest\nPut the given item in the nearest chest."
+  },
+  {
+    "name": "skills.takeFromChest",
+    "doc": "skills.takeFromChest\nTake the given item from the nearest chest, potentially from multiple slots.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {string} itemName, the item or block name to take from the chest.\n@param {number} num, the number of items to take from the chest. Defaults to -1, which takes all items.\n@returns {Promise<boolean>} true if the item was taken from the chest, false otherwise.\n@example\nawait skills.takeFromChest(bot, \"oak_log\");",
+    "summary": "skills.takeFromChest\nTake the given item from the nearest chest, potentially from multiple slots."
+  },
+  {
+    "name": "skills.viewChest",
+    "doc": "skills.viewChest\nView the contents of the nearest chest.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@returns {Promise<boolean>} true if the chest was viewed, false otherwise.\n@example\nawait skills.viewChest(bot);",
+    "summary": "skills.viewChest\nView the contents of the nearest chest."
+  },
+  {
+    "name": "skills.consume",
+    "doc": "skills.consume\nEat/drink the given item.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {string} itemName, the item to eat/drink.\n@returns {Promise<boolean>} true if the item was eaten, false otherwise.\n@example\nawait skills.eat(bot, \"apple\");",
+    "summary": "skills.consume\nEat/drink the given item."
+  },
+  {
+    "name": "skills.giveToPlayer",
+    "doc": "skills.giveToPlayer\nGive one of the specified item to the specified player\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {string} itemType, the name of the item to give.\n@param {string} username, the username of the player to give the item to.\n@param {number} num, the number of items to give. Defaults to 1.\n@returns {Promise<boolean>} true if the item was given, false otherwise.\n@example\nawait skills.giveToPlayer(bot, \"oak_log\", \"player1\");",
+    "summary": "skills.giveToPlayer\nGive one of the specified item to the specified player"
+  },
+  {
+    "name": "skills.goToGoal",
+    "doc": "skills.goToGoal\nNavigate to the given goal. Use doors and attempt minimally destructive movements.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {pf.goals.Goal} goal, the goal to navigate to.",
+    "summary": "skills.goToGoal\nNavigate to the given goal. Use doors and attempt minimally destructive movements."
+  },
+  {
+    "name": "skills.goToPosition",
+    "doc": "skills.goToPosition\nNavigate to the given position.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {number} x, the x coordinate to navigate to. If null, the bot's current x coordinate will be used.\n@param {number} y, the y coordinate to navigate to. If null, the bot's current y coordinate will be used.\n@param {number} z, the z coordinate to navigate to. If null, the bot's current z coordinate will be used.\n@param {number} distance, the distance to keep from the position. Defaults to 2.\n@returns {Promise<boolean>} true if the position was reached, false otherwise.\n@example\nlet position = world.world.getNearestBlock(bot, \"oak_log\", 64).position;\nawait skills.goToPosition(bot, position.x, position.y, position.x + 20);",
+    "summary": "skills.goToPosition\nNavigate to the given position."
+  },
+  {
+    "name": "skills.goToNearestBlock",
+    "doc": "skills.goToNearestBlock\nNavigate to the nearest block of the given type.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {string} blockType, the type of block to navigate to.\n@param {number} min_distance, the distance to keep from the block. Defaults to 2.\n@param {number} range, the range to look for the block. Defaults to 64.\n@returns {Promise<boolean>} true if the block was reached, false otherwise.\n@example\nawait skills.goToNearestBlock(bot, \"oak_log\", 64, 2);",
+    "summary": "skills.goToNearestBlock\nNavigate to the nearest block of the given type."
+  },
+  {
+    "name": "skills.goToNearestEntity",
+    "doc": "skills.goToNearestEntity\nNavigate to the nearest entity of the given type.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {string} entityType, the type of entity to navigate to.\n@param {number} min_distance, the distance to keep from the entity. Defaults to 2.\n@param {number} range, the range to look for the entity. Defaults to 64.\n@returns {Promise<boolean>} true if the entity was reached, false otherwise.",
+    "summary": "skills.goToNearestEntity\nNavigate to the nearest entity of the given type."
+  },
+  {
+    "name": "skills.goToPlayer",
+    "doc": "skills.goToPlayer\nNavigate to the given player.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {string} username, the username of the player to navigate to.\n@param {number} distance, the goal distance to the player.\n@returns {Promise<boolean>} true if the player was found, false otherwise.\n@example\nawait skills.goToPlayer(bot, \"player\");",
+    "summary": "skills.goToPlayer\nNavigate to the given player."
+  },
+  {
+    "name": "skills.followPlayer",
+    "doc": "skills.followPlayer\nFollow the given player endlessly. Will not return until the code is manually stopped.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {string} username, the username of the player to follow.\n@returns {Promise<boolean>} true if the player was found, false otherwise.\n@example\nawait skills.followPlayer(bot, \"player\");",
+    "summary": "skills.followPlayer\nFollow the given player endlessly. Will not return until the code is manually stopped."
+  },
+  {
+    "name": "skills.moveAway",
+    "doc": "skills.moveAway\nMove away from current position in any direction.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {number} distance, the distance to move away.\n@returns {Promise<boolean>} true if the bot moved away, false otherwise.\n@example\nawait skills.moveAway(bot, 8);",
+    "summary": "skills.moveAway\nMove away from current position in any direction."
+  },
+  {
+    "name": "skills.moveAwayFromEntity",
+    "doc": "skills.moveAwayFromEntity\nMove away from the given entity.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {Entity} entity, the entity to move away from.\n@param {number} distance, the distance to move away.\n@returns {Promise<boolean>} true if the bot moved away, false otherwise.",
+    "summary": "skills.moveAwayFromEntity\nMove away from the given entity."
+  },
+  {
+    "name": "skills.avoidEnemies",
+    "doc": "skills.avoidEnemies\nMove a given distance away from all nearby enemy mobs.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {number} distance, the distance to move away.\n@returns {Promise<boolean>} true if the bot moved away, false otherwise.\n@example\nawait skills.avoidEnemies(bot, 8);",
+    "summary": "skills.avoidEnemies\nMove a given distance away from all nearby enemy mobs."
+  },
+  {
+    "name": "skills.stay",
+    "doc": "skills.stay\nStay in the current position until interrupted. Disables all modes.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {number} seconds, the number of seconds to stay. Defaults to 30. -1 for indefinite.\n@returns {Promise<boolean>} true if the bot stayed, false otherwise.\n@example\nawait skills.stay(bot);",
+    "summary": "skills.stay\nStay in the current position until interrupted. Disables all modes."
+  },
+  {
+    "name": "skills.useDoor",
+    "doc": "skills.useDoor\nUse the door at the given position.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {Vec3} door_pos, the position of the door to use. If null, the nearest door will be used.\n@returns {Promise<boolean>} true if the door was used, false otherwise.\n@example\nlet door = world.getNearestBlock(bot, \"oak_door\", 16).position;\nawait skills.useDoor(bot, door);",
+    "summary": "skills.useDoor\nUse the door at the given position."
+  },
+  {
+    "name": "skills.goToBed",
+    "doc": "skills.goToBed\nSleep in the nearest bed.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@returns {Promise<boolean>} true if the bed was found, false otherwise.\n@example\nawait skills.goToBed(bot);",
+    "summary": "skills.goToBed\nSleep in the nearest bed."
+  },
+  {
+    "name": "skills.tillAndSow",
+    "doc": "skills.tillAndSow\nTill the ground at the given position and plant the given seed type.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {number} x, the x coordinate to till.\n@param {number} y, the y coordinate to till.\n@param {number} z, the z coordinate to till.\n@param {string} plantType, the type of plant to plant. Defaults to none, which will only till the ground.\n@returns {Promise<boolean>} true if the ground was tilled, false otherwise.\n@example\nlet position = world.getPosition(bot);\nawait skills.tillAndSow(bot, position.x, position.y - 1, position.x, \"wheat\");",
+    "summary": "skills.tillAndSow\nTill the ground at the given position and plant the given seed type."
+  },
+  {
+    "name": "skills.activateNearestBlock",
+    "doc": "skills.activateNearestBlock\nActivate the nearest block of the given type.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {string} type, the type of block to activate.\n@returns {Promise<boolean>} true if the block was activated, false otherwise.\n@example\nawait skills.activateNearestBlock(bot, \"lever\");",
+    "summary": "skills.activateNearestBlock\nActivate the nearest block of the given type."
+  },
+  {
+    "name": "skills.digDown",
+    "doc": "skills.digDown\nDigs down a specified distance. Will stop if it reaches lava, water, or a fall of >=4 blocks below the bot.\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@param {int} distance, distance to dig down.\n@returns {Promise<boolean>} true if successfully dug all the way down.\n@example\nawait skills.digDown(bot, 10);",
+    "summary": "skills.digDown\nDigs down a specified distance. Will stop if it reaches lava, water, or a fall of >=4 blocks below the bot."
+  },
+  {
+    "name": "skills.goToSurface",
+    "doc": "skills.goToSurface\nNavigate to the surface (highest non-air block at current x,z).\n@param {MinecraftBot} bot, reference to the minecraft bot.\n@returns {Promise<boolean>} true if the surface was reached, false otherwise.",
+    "summary": "skills.goToSurface\nNavigate to the surface (highest non-air block at current x,z)."
+  },
+  {
+    "name": "world.getNearestFreeSpace",
+    "doc": "world.getNearestFreeSpace\nGet the nearest empty space with solid blocks beneath it of the given size.\n@param {Bot} bot - The bot to get the nearest free space for.\n@param {number} size - The (size x size) of the space to find, default 1.\n@param {number} distance - The maximum distance to search, default 8.\n@returns {Vec3} - The south west corner position of the nearest free space.\n@example\nlet position = world.getNearestFreeSpace(bot, 1, 8);",
+    "summary": "world.getNearestFreeSpace\nGet the nearest empty space with solid blocks beneath it of the given size."
+  },
+  {
+    "name": "world.getBlockAtPosition",
+    "doc": "world.getBlockAtPosition\nGet a block from the bot's relative position\n@param {Bot} bot - The bot to get the block for.\n@param {number} x - The relative x offset to serach, default 0.\n@param {number} y - The relative y offset to serach, default 0.\n@param {number} y - The relative z offset to serach, default 0.\n@returns {Block} - The nearest block.\n@example\nlet blockBelow = world.getBlockAtPosition(bot, 0, -1, 0);\nlet blockAbove = world.getBlockAtPosition(bot, 0, 2, 0); since minecraft position is at the feet",
+    "summary": "world.getBlockAtPosition\nGet a block from the bot's relative position"
+  },
+  {
+    "name": "world.getSurroundingBlocks",
+    "doc": "world.getSurroundingBlocks\nGet the surrounding blocks from the bot's environment.\n@param {Bot} bot - The bot to get the block for.\n@returns {string[]} - A list of block results as strings.\n@example",
+    "summary": "world.getSurroundingBlocks\nGet the surrounding blocks from the bot's environment."
+  },
+  {
+    "name": "world.getFirstBlockAboveHead",
+    "doc": "world.getFirstBlockAboveHead\nSearches a column from the bot's position for the first solid block above its head\n@param {Bot} bot - The bot to get the block for.\n@param {string[]} ignore_types - The names of the blocks to ignore.\n@param {number} distance - The maximum distance to search, default 32.\n@returns {string} - The fist block above head.\n@example\nlet firstBlockAboveHead = world.getFirstBlockAboveHead(bot, null, 32);",
+    "summary": "world.getFirstBlockAboveHead\nSearches a column from the bot's position for the first solid block above its head"
+  },
+  {
+    "name": "world.getNearestBlocks",
+    "doc": "world.getNearestBlocks\nGet a list of the nearest blocks of the given types.\n@param {Bot} bot - The bot to get the nearest block for.\n@param {string[]} block_types - The names of the blocks to search for.\n@param {number} distance - The maximum distance to search, default 16.\n@param {number} count - The maximum number of blocks to find, default 10000.\n@returns {Block[]} - The nearest blocks of the given type.\n@example\nlet woodBlocks = world.getNearestBlocks(bot, ['oak_log', 'birch_log'], 16, 1);",
+    "summary": "world.getNearestBlocks\nGet a list of the nearest blocks of the given types."
+  },
+  {
+    "name": "world.getNearestBlocksWhere",
+    "doc": "world.getNearestBlocksWhere\nGet a list of the nearest blocks that satisfy the given predicate.\n@param {Bot} bot - The bot to get the nearest blocks for.\n@param {function} predicate - The predicate to filter the blocks.\n@param {number} distance - The maximum distance to search, default 16.\n@param {number} count - The maximum number of blocks to find, default 10000.\n@returns {Block[]} - The nearest blocks that satisfy the given predicate.\n@example\nlet waterBlocks = world.getNearestBlocksWhere(bot, block => block.name === 'water', 16, 10);",
+    "summary": "world.getNearestBlocksWhere\nGet a list of the nearest blocks that satisfy the given predicate."
+  },
+  {
+    "name": "world.getNearestBlock",
+    "doc": "world.getNearestBlock\nGet the nearest block of the given type.\n@param {Bot} bot - The bot to get the nearest block for.\n@param {string} block_type - The name of the block to search for.\n@param {number} distance - The maximum distance to search, default 16.\n@returns {Block} - The nearest block of the given type.\n@example\nlet coalBlock = world.getNearestBlock(bot, 'coal_ore', 16);",
+    "summary": "world.getNearestBlock\nGet the nearest block of the given type."
+  },
+  {
+    "name": "world.getInventoryCounts",
+    "doc": "world.getInventoryCounts\nGet an object representing the bot's inventory.\n@param {Bot} bot - The bot to get the inventory for.\n@returns {object} - An object with item names as keys and counts as values.\n@example\nlet inventory = world.getInventoryCounts(bot);\nlet oakLogCount = inventory['oak_log'];\nlet hasWoodenPickaxe = inventory['wooden_pickaxe'] > 0;",
+    "summary": "world.getInventoryCounts\nGet an object representing the bot's inventory."
+  },
+  {
+    "name": "world.getCraftableItems",
+    "doc": "world.getCraftableItems\nGet a list of all items that can be crafted with the bot's current inventory.\n@param {Bot} bot - The bot to get the craftable items for.\n@returns {string[]} - A list of all items that can be crafted.\n@example\nlet craftableItems = world.getCraftableItems(bot);",
+    "summary": "world.getCraftableItems\nGet a list of all items that can be crafted with the bot's current inventory."
+  },
+  {
+    "name": "world.getPosition",
+    "doc": "world.getPosition\nGet your position in the world (Note that y is vertical).\n@param {Bot} bot - The bot to get the position for.\n@returns {Vec3} - An object with x, y, and x attributes representing the position of the bot.\n@example\nlet position = world.getPosition(bot);\nlet x = position.x;",
+    "summary": "world.getPosition\nGet your position in the world (Note that y is vertical)."
+  },
+  {
+    "name": "world.getNearbyEntityTypes",
+    "doc": "world.getNearbyEntityTypes\nGet a list of all nearby mob types.\n@param {Bot} bot - The bot to get nearby mobs for.\n@returns {string[]} - A list of all nearby mobs.\n@example\nlet mobs = world.getNearbyEntityTypes(bot);",
+    "summary": "world.getNearbyEntityTypes\nGet a list of all nearby mob types."
+  },
+  {
+    "name": "world.getNearbyPlayerNames",
+    "doc": "world.getNearbyPlayerNames\nGet a list of all nearby player names.\n@param {Bot} bot - The bot to get nearby players for.\n@returns {string[]} - A list of all nearby players.\n@example\nlet players = world.getNearbyPlayerNames(bot);",
+    "summary": "world.getNearbyPlayerNames\nGet a list of all nearby player names."
+  },
+  {
+    "name": "world.getNearbyBlockTypes",
+    "doc": "world.getNearbyBlockTypes\nGet a list of all nearby block names.\n@param {Bot} bot - The bot to get nearby blocks for.\n@param {number} distance - The maximum distance to search, default 16.\n@returns {string[]} - A list of all nearby blocks.\n@example\nlet blocks = world.getNearbyBlockTypes(bot);",
+    "summary": "world.getNearbyBlockTypes\nGet a list of all nearby block names."
+  },
+  {
+    "name": "world.getBiomeName",
+    "doc": "world.getBiomeName\nGet the name of the biome the bot is in.\n@param {Bot} bot - The bot to get the biome for.\n@returns {string} - The name of the biome.\n@example\nlet biome = world.getBiomeName(bot);",
+    "summary": "world.getBiomeName\nGet the name of the biome the bot is in."
+  }
+]

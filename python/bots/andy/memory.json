@@ -1,0 +1,17 @@
+{
+  "memory": "",
+  "turns": [
+    {
+      "role": "user",
+      "content": "actually, please build a house"
+    },
+    {
+      "role": "assistant",
+      "content": "\\t"
+    }
+  ],
+  "self_prompting_state": 0,
+  "self_prompt": null,
+  "taskStart": null,
+  "last_sender": null
+}
