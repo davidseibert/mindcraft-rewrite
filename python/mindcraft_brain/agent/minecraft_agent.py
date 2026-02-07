@@ -15,13 +15,12 @@ from uuid import uuid4
 from pydantic_ai import Agent
 from pydantic_ai.messages import (
     ModelMessage,
-    ModelRequest,
     ModelResponse,
-    TextPart,
-    UserPromptPart,
 )
 
-from mindcraft_brain.tools.commands import ALL_COMMANDS, CommandDef
+from mindcraft_brain.history.conversation import ConversationHistory, messages_to_chat_dicts
+from mindcraft_brain.history.memory_bank import MemoryBank
+from mindcraft_brain.tools.commands import ALL_COMMANDS
 from mindcraft_brain.tools.tool_builder import build_tools, filter_commands
 
 if TYPE_CHECKING:
@@ -61,6 +60,7 @@ class MinecraftAgent:
         model: str,
         agent_name: str,
         blocked_commands: list[str] | None = None,
+        bots_dir: str = "./bots",
     ) -> None:
         self.bridge = bridge
         self.agent_name = agent_name
@@ -73,8 +73,11 @@ class MinecraftAgent:
         # Create the persistent PydanticAI agent
         self.agent = Agent(model, tools=self.tools)
 
-        # Persistent conversation history (PydanticAI ModelMessage format)
-        self.history: list[ModelMessage] = []
+        # Conversation history with summarization and persistence
+        self.conversation = ConversationHistory(agent_name, model, bots_dir)
+
+        # Place memory
+        self.memory_bank = MemoryBank()
 
         # System prompt — built via JS round-trip on connect
         self._system_prompt: str = ""
@@ -91,17 +94,20 @@ class MinecraftAgent:
 
         result = await self.agent.run(
             message,
-            message_history=self.history,
+            message_history=self.conversation.messages,
             instructions=self._system_prompt,
         )
 
         # Update persistent history with all messages from this run
-        self.history = result.all_messages()
+        await self.conversation.update_from_result(result.all_messages())
 
         # Extract the text output to send as chat
         output = result.output
         if output and output.strip():
             await self.bridge.send_chat_output(self.agent_name, output, source)
+
+        # Persist to disk
+        self.conversation.save()
 
         return output
 
@@ -132,7 +138,7 @@ class MinecraftAgent:
                     result = await asyncio.wait_for(
                         self.agent.run(
                             prompt,
-                            message_history=self.history,
+                            message_history=self.conversation.messages,
                             instructions=self._system_prompt,
                         ),
                         timeout=min(remaining, 120),
@@ -141,7 +147,7 @@ class MinecraftAgent:
                     logger.warning("Agent run timed out")
                     break
 
-                self.history = result.all_messages()
+                await self.conversation.update_from_result(result.all_messages())
                 output = result.output
 
                 # Check if any tool was called in this run
@@ -200,10 +206,10 @@ class MinecraftAgent:
                 )
                 result = await self.agent.run(
                     prompt,
-                    message_history=self.history,
+                    message_history=self.conversation.messages,
                     instructions=self._system_prompt,
                 )
-                self.history = result.all_messages()
+                await self.conversation.update_from_result(result.all_messages())
 
                 tool_called = _run_used_tools(result)
                 if tool_called:
@@ -279,7 +285,10 @@ class MinecraftAgent:
         self.bridge._pending_build_prompts[request_id] = future
 
         # Convert history to serializable format for the prompt builder
-        history_dicts = _history_to_chat_dicts(self.history)
+        history_dicts = messages_to_chat_dicts(self.conversation.messages)
+
+        # Pre-replace $MEMORY so JS doesn't need to — JS fills remaining vars
+        template = TOOL_USE_SYSTEM_TEMPLATE.replace("$MEMORY", self.conversation.memory)
 
         await self.bridge.sio.emit(
             "brain-build-prompt",
@@ -287,7 +296,7 @@ class MinecraftAgent:
                 "id": request_id,
                 "agent_name": self.agent_name,
                 "history": history_dicts,
-                "template": TOOL_USE_SYSTEM_TEMPLATE,
+                "template": template,
             },
         )
 
@@ -302,23 +311,3 @@ def _run_used_tools(result: Any) -> bool:
                 if hasattr(part, "tool_name"):
                     return True
     return False
-
-
-def _history_to_chat_dicts(messages: list[ModelMessage]) -> list[dict[str, str]]:
-    """Convert PydanticAI ModelMessage list to simple {role, content} dicts for JS."""
-    result: list[dict[str, str]] = []
-    for msg in messages:
-        if isinstance(msg, ModelRequest):
-            for part in msg.parts:
-                if isinstance(part, UserPromptPart):
-                    content = part.content if isinstance(part.content, str) else str(part.content)
-                    # Detect system messages by prefix
-                    if content.startswith("SYSTEM: "):
-                        result.append({"role": "system", "content": content[8:]})
-                    else:
-                        result.append({"role": "user", "content": content})
-        elif isinstance(msg, ModelResponse):
-            for part in msg.parts:
-                if isinstance(part, TextPart):
-                    result.append({"role": "assistant", "content": part.content})
-    return result

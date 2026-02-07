@@ -21,6 +21,7 @@ logfire.instrument_pydantic_ai()
 from pydantic_evals import Case, Dataset
 
 from mindcraft_brain.evals.task_eval import (
+    AgentTaskData,
     TaskExpected,
     TaskInputs,
     TaskOutput,
@@ -30,6 +31,7 @@ from run_eval import run_single_task
 
 DEFAULT_MODEL = "openai:gpt-4.1-nano"
 AGENT_NAME = "andy"
+PROFILE_PATH = "../andy.json"
 SERVER_URL = "http://localhost:8080"
 
 
@@ -44,6 +46,15 @@ async def main(model: str) -> None:
                         " — there should be iron ore, coal, cobblestone, and logs nearby."
                     ),
                     timeout=300,
+                    agents=[
+                        AgentTaskData(
+                            name=AGENT_NAME,
+                            goal=(
+                                "Craft a pair of shears. Look around for resources you need"
+                                " — there should be iron ore, coal, cobblestone, and logs nearby."
+                            ),
+                        ),
+                    ],
                 ),
                 expected_output=TaskExpected(target="shears", number_of_target=1),
             ),
@@ -52,7 +63,7 @@ async def main(model: str) -> None:
     )
 
     async def task(inputs: TaskInputs) -> TaskOutput:
-        return await run_single_task(inputs, model, AGENT_NAME, SERVER_URL)
+        return await run_single_task(inputs, model, PROFILE_PATH, SERVER_URL)
 
     report = await dataset.evaluate(
         task=task,

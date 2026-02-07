@@ -26,11 +26,18 @@ logging.basicConfig(
 logger = logging.getLogger("run_brain")
 
 
-async def main(agent_name: str, model: str, server_url: str, mode: str) -> None:
+async def main(
+    agent_name: str,
+    model: str,
+    server_url: str,
+    mode: str,
+    bots_dir: str = "./bots",
+    load_mem: bool = False,
+) -> None:
     bridge = MindcraftBridge(server_url=server_url)
 
     if mode == "agent":
-        # Phase 3: Python-driven agent with native PydanticAI tools
+        # Phase 3+: Python-driven agent with native PydanticAI tools
         from mindcraft_brain.agent.minecraft_agent import MinecraftAgent
 
         logger.info("Connecting to MindServer at %s ...", server_url)
@@ -39,7 +46,14 @@ async def main(agent_name: str, model: str, server_url: str, mode: str) -> None:
         logger.info("Registering as brain for agent: %s (mode=%s)", agent_name, mode)
         await bridge.register_as_brain(agent_name, mode=mode)
 
-        mc_agent = MinecraftAgent(bridge, model, agent_name)
+        mc_agent = MinecraftAgent(bridge, model, agent_name, bots_dir=bots_dir)
+
+        if load_mem:
+            data = mc_agent.conversation.load()
+            if data:
+                logger.info("Loaded memory (%d chars, %d turns)", len(data.memory), len(data.turns))
+            else:
+                logger.info("No existing memory file found.")
 
         # Build initial system prompt
         logger.info("Requesting initial system prompt from JS...")
@@ -127,9 +141,11 @@ if __name__ == "__main__":
     parser.add_argument("--server", default="http://localhost:8080", help="MindServer URL")
     parser.add_argument("--mode", default="agent", choices=["prompt", "agentic", "agent"],
                         help="Brain mode: 'prompt' (Phase 1), 'agentic' (Phase 2), 'agent' (Phase 3, default)")
+    parser.add_argument("--bots-dir", default="./bots", help="Path to bots directory (default: ./bots)")
+    parser.add_argument("--load-mem", action="store_true", help="Load memory from bots/<name>/memory.json on start")
     args = parser.parse_args()
 
     try:
-        asyncio.run(main(args.agent, args.model, args.server, args.mode))
+        asyncio.run(main(args.agent, args.model, args.server, args.mode, args.bots_dir, args.load_mem))
     except KeyboardInterrupt:
         logger.info("Brain stopped by user.")

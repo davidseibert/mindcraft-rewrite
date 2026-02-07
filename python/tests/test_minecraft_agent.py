@@ -10,9 +10,10 @@ from pydantic_ai.models.test import TestModel
 from mindcraft_brain.agent.minecraft_agent import (
     TOOL_USE_SYSTEM_TEMPLATE,
     MinecraftAgent,
-    _history_to_chat_dicts,
     _run_used_tools,
+    messages_to_chat_dicts,
 )
+from mindcraft_brain.history.conversation import ConversationHistory
 from mindcraft_brain.tools.commands import ALL_COMMANDS
 
 # Use PydanticAI TestModel to avoid needing real API keys
@@ -30,7 +31,12 @@ def mock_bridge():
     return bridge
 
 
-def _make_agent(mock_bridge, **kwargs):
+@pytest.fixture
+def tmp_bots_dir(tmp_path):
+    return str(tmp_path / "bots")
+
+
+def _make_agent(mock_bridge, tmp_bots_dir=None, **kwargs):
     """Create a MinecraftAgent using TestModel to avoid API key issues."""
     agent = MinecraftAgent.__new__(MinecraftAgent)
     agent.bridge = mock_bridge
@@ -47,7 +53,14 @@ def _make_agent(mock_bridge, **kwargs):
     from pydantic_ai import Agent
     agent.agent = Agent(TEST_MODEL, tools=agent.tools)
 
-    agent.history = []
+    bots_dir = tmp_bots_dir or "./bots"
+    agent.conversation = ConversationHistory(
+        agent.agent_name, TEST_MODEL, bots_dir
+    )
+
+    from mindcraft_brain.history.memory_bank import MemoryBank
+    agent.memory_bank = MemoryBank()
+
     agent._system_prompt = ""
     agent.goal = None
     agent._self_prompt_task = None
@@ -71,7 +84,7 @@ def test_agent_filters_blocked_commands(mock_bridge):
 
 def test_agent_has_persistent_history(mock_bridge):
     agent = _make_agent(mock_bridge)
-    assert agent.history == []
+    assert agent.conversation.messages == []
 
 
 def test_agent_default_system_prompt_empty(mock_bridge):
@@ -79,8 +92,8 @@ def test_agent_default_system_prompt_empty(mock_bridge):
     assert agent._system_prompt == ""
 
 
-def test_history_to_chat_dicts_empty():
-    assert _history_to_chat_dicts([]) == []
+def test_messages_to_chat_dicts_empty():
+    assert messages_to_chat_dicts([]) == []
 
 
 def test_run_used_tools_no_tools():
@@ -146,8 +159,9 @@ async def test_request_build_prompt(mock_bridge):
 
 @pytest.mark.asyncio
 async def test_request_build_prompt_sends_template(mock_bridge):
-    """Verify _request_build_prompt includes a template field with tool-use language."""
+    """Verify _request_build_prompt includes a template with $MEMORY pre-replaced."""
     agent = _make_agent(mock_bridge)
+    agent.conversation.memory = "I found diamonds"
     emitted_data = {}
 
     async def capture_emit(event, data):
@@ -166,11 +180,14 @@ async def test_request_build_prompt_sends_template(mock_bridge):
     assert "template" in emitted_data
     template = emitted_data["template"]
 
-    # Must include game-state variables
+    # Must include game-state variables (JS will fill these)
     assert "$NAME" in template
     assert "$STATS" in template
     assert "$INVENTORY" in template
-    assert "$MEMORY" in template
+
+    # $MEMORY should be pre-replaced with the actual memory
+    assert "$MEMORY" not in template
+    assert "I found diamonds" in template
 
     # Must NOT include old command-docs/examples variables
     assert "$COMMAND_DOCS" not in template
