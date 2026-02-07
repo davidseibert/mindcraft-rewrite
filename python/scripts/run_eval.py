@@ -123,13 +123,16 @@ async def run_single_task(
                     await asyncio.sleep(0.1)
 
         # --- Execution phase ---
+        # Ensure we have state for all agents before building prompts
+        await bridge.wait_for_state()
+
         minecraft_agents: list[MinecraftAgent] = []
         for agent_data in inputs.agents:
             agent = MinecraftAgent(
                 bridge, model, agent_data.name,
                 blocked_commands=agent_data.blocked_actions,
             )
-            await agent.refresh_system_prompt()
+            agent.refresh_system_prompt()
             minecraft_agents.append(agent)
 
         # Build goals: if there's a conversation, prepend it to agent 0's goal

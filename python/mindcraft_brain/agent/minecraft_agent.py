@@ -13,13 +13,11 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from pydantic_ai import Agent
-from pydantic_ai.messages import (
-    ModelMessage,
-    ModelResponse,
-)
+from pydantic_ai.messages import ModelResponse
 
-from mindcraft_brain.history.conversation import ConversationHistory, messages_to_chat_dicts
+from mindcraft_brain.history.conversation import ConversationHistory
 from mindcraft_brain.history.memory_bank import MemoryBank
+from mindcraft_brain.prompt.renderer import render_system_prompt
 from mindcraft_brain.tools.commands import ALL_COMMANDS
 from mindcraft_brain.tools.focus import (
     DEFAULT_FOCUS,
@@ -98,7 +96,7 @@ class MinecraftAgent:
         # Place memory
         self.memory_bank = MemoryBank()
 
-        # System prompt — built via JS round-trip on connect
+        # System prompt — rendered locally from bridge state
         self._system_prompt: str = ""
 
         # Serialize command execution — Minecraft can only run one action at a
@@ -120,6 +118,7 @@ class MinecraftAgent:
         """Process an incoming message. Returns the agent's text response."""
         logger.info("handle_message from %s: %s", source, message[:100])
 
+        self.refresh_system_prompt()
         tools = self._get_current_tools()
         with self.agent.override(tools=tools):
             result = await self.agent.run(
@@ -166,6 +165,7 @@ class MinecraftAgent:
                 )
 
                 try:
+                    self.refresh_system_prompt()
                     tools = self._get_current_tools()
                     with self.agent.override(tools=tools):
                         result = await asyncio.wait_for(
@@ -238,6 +238,7 @@ class MinecraftAgent:
                     f"Check your inventory first, then decide the single next "
                     f"step to make progress. Do not repeat completed actions. Respond:"
                 )
+                self.refresh_system_prompt()
                 tools = self._get_current_tools()
                 with self.agent.override(tools=tools):
                     result = await self.agent.run(
@@ -278,9 +279,19 @@ class MinecraftAgent:
             self._self_prompt_active = False
             logger.info("Self-prompt loop ended")
 
-    async def refresh_system_prompt(self) -> None:
-        """Request the system prompt from JS via the bridge."""
-        self._system_prompt = await self._request_build_prompt()
+    def refresh_system_prompt(self) -> None:
+        """Render the system prompt locally from the latest bridge state."""
+        state = self.bridge.agent_states.get(self.agent_name)
+        if state is None:
+            logger.warning("No state available for %s, keeping previous prompt", self.agent_name)
+            return
+        self._system_prompt = render_system_prompt(
+            template=TOOL_USE_SYSTEM_TEMPLATE,
+            state=state,
+            agent_name=self.agent_name,
+            memory=self.conversation.memory,
+            goal=self.goal,
+        )
 
     async def _execute_command(self, command_name: str, formatted_text: str) -> str | None:
         """Send a command to JS via bridge, await result.
@@ -318,30 +329,6 @@ class MinecraftAgent:
                 self.bridge._pending_execute_commands.pop(request_id, None)
                 logger.warning("Command %s timed out after %.0fs", command_name, cmd_timeout)
                 return f"Command timed out after {cmd_timeout:.0f}s."
-
-    async def _request_build_prompt(self) -> str:
-        """Ask JS to build the system prompt via brain-build-prompt round-trip."""
-        request_id = str(uuid4())
-        future: asyncio.Future[str] = asyncio.get_event_loop().create_future()
-        self.bridge._pending_build_prompts[request_id] = future
-
-        # Convert history to serializable format for the prompt builder
-        history_dicts = messages_to_chat_dicts(self.conversation.messages)
-
-        # Pre-replace $MEMORY so JS doesn't need to — JS fills remaining vars
-        template = TOOL_USE_SYSTEM_TEMPLATE.replace("$MEMORY", self.conversation.memory)
-
-        await self.bridge.sio.emit(
-            "brain-build-prompt",
-            {
-                "id": request_id,
-                "agent_name": self.agent_name,
-                "history": history_dicts,
-                "template": template,
-            },
-        )
-
-        return await asyncio.wait_for(future, timeout=30.0)
 
 
 def _run_used_tools(result: Any) -> bool:

@@ -56,9 +56,10 @@ async def main(
             else:
                 logger.info("No existing memory file found.")
 
-        # Build initial system prompt
-        logger.info("Requesting initial system prompt from JS...")
-        await mc_agent.refresh_system_prompt()
+        # Wait for first state update before building prompt
+        logger.info("Waiting for initial state from JS...")
+        await bridge.wait_for_state()
+        mc_agent.refresh_system_prompt()
         logger.info("System prompt loaded (%d chars)", len(mc_agent._system_prompt))
 
         # Register event handler: when JS forwards a chat, Python handles it

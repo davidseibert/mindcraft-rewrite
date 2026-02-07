@@ -11,9 +11,19 @@ from mindcraft_brain.agent.minecraft_agent import (
     TOOL_USE_SYSTEM_TEMPLATE,
     MinecraftAgent,
     _run_used_tools,
-    messages_to_chat_dicts,
 )
-from mindcraft_brain.history.conversation import ConversationHistory
+from mindcraft_brain.history.conversation import ConversationHistory, messages_to_chat_dicts
+from mindcraft_brain.models.state import (
+    ActionState,
+    AgentFullState,
+    Equipment,
+    GameplayState,
+    InventoryState,
+    ModesState,
+    NearbyState,
+    Position,
+    SurroundingsState,
+)
 from mindcraft_brain.tools.commands import ALL_COMMANDS
 from mindcraft_brain.tools.focus import (
     DEFAULT_FOCUS,
@@ -27,6 +37,42 @@ from mindcraft_brain.tools.focus import (
 TEST_MODEL = TestModel()
 
 
+def _make_full_state(name: str = "andy") -> AgentFullState:
+    """Build a realistic AgentFullState for tests."""
+    return AgentFullState(
+        name=name,
+        gameplay=GameplayState(
+            position=Position(x=10.5, y=64.0, z=-20.25),
+            dimension="overworld",
+            gamemode="survival",
+            health=18,
+            hunger=15,
+            biome="plains",
+            weather="Clear",
+            timeOfDay=3000,
+            timeLabel="Morning",
+        ),
+        action=ActionState(current="Idle", isIdle=True),
+        surroundings=SurroundingsState(
+            below="dirt", legs="air", head="air", firstBlockAboveHead="stone",
+        ),
+        inventory=InventoryState(
+            counts={"oak_log": 5},
+            stacksUsed=1,
+            totalSlots=36,
+            equipment=Equipment(),
+        ),
+        nearby=NearbyState(
+            humanPlayers=["steve"],
+            botPlayers=[],
+            entityTypes=["zombie"],
+            blockTypes=["dirt", "stone"],
+            entityCounts={"zombie": 2},
+        ),
+        modes=ModesState(summary="(Modes: survival_instinct: ON)"),
+    )
+
+
 @pytest.fixture
 def mock_bridge():
     bridge = MagicMock()
@@ -34,7 +80,7 @@ def mock_bridge():
     bridge.sio.emit = AsyncMock()
     bridge.send_chat_output = AsyncMock()
     bridge._pending_execute_commands = {}
-    bridge._pending_build_prompts = {}
+    bridge.agent_states = {"andy": _make_full_state("andy")}
     return bridge
 
 
@@ -187,61 +233,47 @@ async def test_execute_command_sends_to_bridge(mock_bridge):
     assert result == "Block placed."
 
 
-@pytest.mark.asyncio
-async def test_request_build_prompt(mock_bridge):
-    agent = _make_agent(mock_bridge)
-
-    async def fake_emit(event, data):
-        if event == "brain-build-prompt":
-            req_id = data["id"]
-            future = agent.bridge._pending_build_prompts.get(req_id)
-            if future and not future.done():
-                future.set_result("You are a helpful Minecraft bot.")
-
-    mock_bridge.sio.emit = fake_emit
-
-    prompt = await agent._request_build_prompt()
-    assert prompt == "You are a helpful Minecraft bot."
-
-
-@pytest.mark.asyncio
-async def test_request_build_prompt_sends_template(mock_bridge):
-    """Verify _request_build_prompt includes a template with $MEMORY pre-replaced."""
+def test_refresh_system_prompt_from_state(mock_bridge):
+    """refresh_system_prompt renders locally from bridge state."""
     agent = _make_agent(mock_bridge)
     agent.conversation.memory = "I found diamonds"
-    emitted_data = {}
 
-    async def capture_emit(event, data):
-        if event == "brain-build-prompt":
-            emitted_data.update(data)
-            req_id = data["id"]
-            future = agent.bridge._pending_build_prompts.get(req_id)
-            if future and not future.done():
-                future.set_result("Built prompt")
+    agent.refresh_system_prompt()
 
-    mock_bridge.sio.emit = capture_emit
+    prompt = agent._system_prompt
+    # Should contain rendered data from the mock state
+    assert "andy" in prompt
+    assert "I found diamonds" in prompt
+    assert "STATS" in prompt
+    assert "Health: 18 / 20" in prompt
+    assert "INVENTORY" in prompt
+    assert "oak_log: 5" in prompt
+    # No unresolved placeholders
+    assert "$NAME" not in prompt
+    assert "$STATS" not in prompt
+    assert "$INVENTORY" not in prompt
+    assert "$MEMORY" not in prompt
 
-    await agent._request_build_prompt()
 
-    # Template field must be present
-    assert "template" in emitted_data
-    template = emitted_data["template"]
+def test_refresh_system_prompt_no_state(mock_bridge):
+    """refresh_system_prompt keeps old prompt when no state available."""
+    agent = _make_agent(mock_bridge)
+    agent._system_prompt = "old prompt"
+    mock_bridge.agent_states = {}  # No state
 
-    # Must include game-state variables (JS will fill these)
-    assert "$NAME" in template
-    assert "$STATS" in template
-    assert "$INVENTORY" in template
+    agent.refresh_system_prompt()
 
-    # $MEMORY should be pre-replaced with the actual memory
-    assert "$MEMORY" not in template
-    assert "I found diamonds" in template
+    assert agent._system_prompt == "old prompt"
 
-    # Must NOT include old command-docs/examples variables
-    assert "$COMMAND_DOCS" not in template
-    assert "$EXAMPLES" not in template
 
-    # Must NOT contain old !commandName syntax
-    assert "!commandName" not in template
+def test_refresh_system_prompt_includes_goal(mock_bridge):
+    """refresh_system_prompt includes goal when set."""
+    agent = _make_agent(mock_bridge)
+    agent.goal = "mine diamonds"
+
+    agent.refresh_system_prompt()
+
+    assert 'YOUR CURRENT ASSIGNED GOAL: "mine diamonds"' in agent._system_prompt
 
 
 def test_tool_use_template_no_bang_syntax():

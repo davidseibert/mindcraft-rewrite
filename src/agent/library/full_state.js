@@ -1,9 +1,11 @@
-import { 
+import {
     getPosition,
     getBiomeName,
     getNearbyPlayerNames,
     getInventoryCounts,
     getNearbyEntityTypes,
+    getNearbyEntities,
+    getNearestBlocks,
     getBlockAtPosition,
     getFirstBlockAboveHead
 } from "./world.js";
@@ -79,6 +81,8 @@ export function getFullState(agent) {
             humanPlayers: players,
             botPlayers: bots,
             entityTypes: getNearbyEntityTypes(bot).filter(t => t !== 'player' && t !== 'item'),
+            blockTypes: _getBlockTypes(bot),
+            entityCounts: _getEntityCounts(bot),
         },
         modes: {
             summary: bot.modes.getMiniDocs()
@@ -86,4 +90,28 @@ export function getFullState(agent) {
     };
 
     return state;
+}
+
+function _getBlockTypes(bot) {
+    let blocks = getNearestBlocks(bot);
+    let details = new Set();
+    for (let block of blocks) {
+        let name = block.name;
+        if (name === 'water' || name === 'lava') {
+            name += block.metadata === 0 ? ' (source)' : ' (flowing)';
+        }
+        details.add(name);
+    }
+    return Array.from(details);
+}
+
+function _getEntityCounts(bot) {
+    let entities = getNearbyEntities(bot, 16);
+    let counts = {};
+    for (const entity of entities) {
+        if (entity.type === 'player' || entity.name === 'item') continue;
+        if (!counts[entity.name]) counts[entity.name] = 0;
+        counts[entity.name]++;
+    }
+    return counts;
 }

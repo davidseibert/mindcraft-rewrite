@@ -56,6 +56,8 @@ class NearbyState(BaseModel):
     humanPlayers: list[str]
     botPlayers: list[str]
     entityTypes: list[str]
+    blockTypes: list[str] = []
+    entityCounts: dict[str, int] = {}
 
 
 class ModesState(BaseModel):
