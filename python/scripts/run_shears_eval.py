@@ -16,7 +16,7 @@ import asyncio
 import logfire
 
 logfire.configure(send_to_logfire="if-token-present")
-logfire.instrument_pydantic_ai()
+logfire.instrument_pydantic_ai(include_binary_content=True)
 
 from pydantic_evals import Case, Dataset
 

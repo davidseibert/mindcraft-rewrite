@@ -47,14 +47,18 @@ def _load_profile(profile_path: str) -> dict[str, Any]:
 
 
 def _build_settings(
-    base_profile: dict[str, Any], agent_name: str, model_name: str | None = None
+    base_profile: dict[str, Any], agent_name: str, model_name: str | None = None,
+    allow_vision: bool = False,
 ) -> dict[str, Any]:
     """Build create-agent settings from a base profile, overriding name and optionally model."""
     profile = dict(base_profile)
     profile["name"] = agent_name
     if model_name:
         profile["model"] = model_name
-    return {"profile": profile}
+    settings: dict[str, Any] = {"profile": profile}
+    if allow_vision:
+        settings["allow_vision"] = True
+    return settings
 
 
 def _get_inventory_from_state(
@@ -90,7 +94,7 @@ async def run_single_task(
         # --- Agent creation phase ---
         for agent_data in inputs.agents:
             agent_name = agent_data.name
-            settings = _build_settings(base_profile, agent_name)
+            settings = _build_settings(base_profile, agent_name, allow_vision=allow_vision)
             try:
                 await bridge.create_agent(settings)
                 created_agents.append(agent_name)

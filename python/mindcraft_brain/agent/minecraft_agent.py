@@ -128,8 +128,11 @@ class MinecraftAgent:
             from mindcraft_brain.vision.interpreter import VisionInterpreter as VI
             self.vision_interpreter = VI(model=model, agent_name=agent_name)
             vision_tools = self._make_vision_tools()
-            self._focused_tools["converse"] = self._focused_tools["converse"] + [vision_tools[0]]
-            self._focused_tools["build"] = self._focused_tools["build"] + [vision_tools[1]]
+            # Add vision tools to ALL focus areas — they should be available
+            # regardless of focus when vision is enabled (matches JS behavior
+            # where lookAt commands are always in the full command list).
+            for focus_name in self._focused_tools:
+                self._focused_tools[focus_name] = self._focused_tools[focus_name] + vision_tools
 
         # Create the persistent PydanticAI agent (tools swapped per-run via override)
         self.agent = Agent(model)

@@ -17,7 +17,7 @@ import logging
 import logfire
 
 logfire.configure(send_to_logfire="if-token-present")
-logfire.instrument_pydantic_ai()
+logfire.instrument_pydantic_ai(include_binary_content=True)
 
 from mindcraft_brain.brain.pydantic_brain import PydanticAIBrain
 from mindcraft_brain.bridge.client import MindcraftBridge
@@ -76,9 +76,10 @@ async def main(
         # If we have a profile, create the agent (Python owns lifecycle)
         if profile:
             logger.info("Creating agent %s via MindServer...", agent_name)
-            await bridge.create_agent(
-                {"profile": profile, "init_message": "", "load_memory": False}
-            )
+            create_settings: dict = {"profile": profile, "init_message": "", "load_memory": False}
+            if allow_vision:
+                create_settings["allow_vision"] = True
+            await bridge.create_agent(create_settings)
             logger.info("Waiting for agent %s to be in game...", agent_name)
             await bridge.wait_for_agent_in_game(agent_name)
 
