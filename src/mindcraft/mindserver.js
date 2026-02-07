@@ -386,6 +386,22 @@ export function createMindServer(host_public = false, port = 8080) {
             }
         });
 
+        // Brain → Agent: capture vision (lookAt + screenshot)
+        socket.on('brain-vision-capture', (data) => {
+            const agent = agent_connections[data.agent_name];
+            if (agent?.socket) {
+                agent.socket.emit('brain-vision-capture', data);
+            }
+        });
+
+        // Agent → Brain: vision capture result
+        socket.on('brain-vision-capture-result', (data) => {
+            const brain = brain_connections[data.agent_name];
+            if (brain) {
+                brain.socket.emit('brain-vision-capture-result', data);
+            }
+        });
+
         // Brain → Agent: execute a raw server command (e.g. /give, /clear)
         socket.on('brain-server-command', (data) => {
             const { agent_name } = data;

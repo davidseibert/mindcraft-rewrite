@@ -83,42 +83,38 @@
 - Self-prompter pause/resume: `pause_self_prompting()` + `_resume_self_prompting()` with `_self_prompt_paused` flag
 - `run_brain.py`: registers `bot_chat_handler` on bridge → `convo_manager.receive_from_bot()`
 
-### Test count: 295 unit tests passing
+### Phase 10 — Executor Sub-Agents (replaces NPC Goal Planning) ✅
+- Deterministic planner: `KNOWN_RECIPES` for wooden_pickaxe, stone_pickaxe, iron_ingot, shears
+- `make_plan()` produces `[PlanStep, ...]` with inventory-aware skipping and count adjustment
+- `TaskExecutor`: focused sub-agent per step (gather, craft, smelt, hunt) with minimal tool sets
+- Task-type tool sets (~6-9 commands each) much tighter than focus areas (~18-22)
+- Task-type-specific system prompts (short, imperative, 4 lines)
+- Deterministic inventory check after each turn (reads `bridge.agent_states`, not LLM)
+- `MinecraftAgent.run_task()` tries planned execution first, falls back to flat loop
+- `_extract_target_from_goal()` matches goal text against known recipe keys
+- `UsageLimits(request_limit=200)` on all self-prompt loops (PydanticAI default 50 was too low)
+- `run_eval.py` uses executor by default; `run_brain.py` has `--use-executor` flag
+
+### Test count: 338 unit tests passing
 
 ---
 
 ## Remaining Phases
 
-### Phase 7c — Vision (`promptVision`)
+### Phase 7c — Vision (`promptVision`) ✅
 
 **Goal:** Move vision analysis to Python.
 
-- JS captures screenshot (mineflayer viewer), sends image buffer to Python via bridge event
-- Python calls vision model (PydanticAI multimodal), returns analysis
-- New bridge events: `brain-vision-request` / `brain-vision-result`
+- `VisionInterpreter` in `python/mindcraft_brain/vision/interpreter.py` — PydanticAI multimodal agent
+- `VISION_ANALYSIS_TEMPLATE` ported from `_default.json` `image_analysis` field
+- Bridge: `capture_vision()` + `brain-vision-capture` / `brain-vision-capture-result` round-trip
+- JS `mindserver_proxy.js`: handler does `bot.lookAt()` + `camera.capture()` + base64 encode + center block
+- `lookAtPlayer` / `lookAtPosition` become Python-native tools when `allow_vision=True`
+- Added to `converse` focus (lookAtPlayer) and `build` focus (lookAtPosition)
+- `--allow-vision` CLI flag in `run_brain.py`
+- 348 unit tests passing (+8 new vision interpreter tests)
 
-#### What stays in JS: Screenshot capture via mineflayer viewer.
-
----
-
-### Phase 10 — NPC Goal Planning (Python Owns Strategic Behavior)
-
-**Goal:** Move NPC goal planning and dependency resolution to Python. Execution stays in JS.
-
-#### 10a — Item Goal Dependency Graph
-- Port `item_goal.js` dependency resolution to Python
-- Minecraft recipe/crafting data can come from `minecraft-data` npm package (extract to JSON) or a Python equivalent
-- Python plans the sequence of actions; JS executes each step
-
-#### 10b — Construction/Build Goals
-- Port `build_goal.js` planning logic (which blocks to place where) to Python
-- JS just executes `placeBlock()` / `breakBlock()` calls
-
-#### 10c — NPC Controller Decision Loop
-- Port the day/night decision logic, goal selection, home/bed behavior
-- Python tells JS what to do; JS does it
-
-#### What stays in JS: All `skills.*` calls (placeBlock, collectBlock, craftRecipe, etc.), block state queries.
+#### What stays in JS: Screenshot capture via mineflayer viewer Camera.
 
 ---
 
@@ -195,14 +191,9 @@
 
 ## Suggested Order of Work
 
-Phases 7c and 10 are **independent** and can be done in any order.
-
-Phase 11 is cleanup after everything else.
-
 **Recommended next steps:**
-1. **Phase 7c** (Vision) — independent, can be done anytime
-2. **Phase 10** (NPC Planning) — teaches planning/search algorithms
-3. **Phase 11** (Cleanup) — satisfying deletion
+1. **Phase 7c** (Vision) — move to Python so JS cleanup doesn't miss anything
+2. **Phase 11** (Cleanup) — satisfying deletion
 
 ---
 

@@ -257,6 +257,77 @@ class MindServerProxy {
             }
         });
 
+        // Phase 7c: Brain asks JS to capture a vision screenshot
+        this.socket.on('brain-vision-capture', async (data) => {
+            try {
+                const { id, agent_name, look_type, params } = data;
+                const vi = this.agent.vision_interpreter;
+
+                if (!vi || !vi.allow_vision || !vi.camera) {
+                    this.socket.emit('brain-vision-capture-result', {
+                        id, agent_name,
+                        image_base64: '', center_block: '',
+                        success: false,
+                        error: 'Vision is disabled or camera not available.',
+                    });
+                    return;
+                }
+
+                const bot = this.agent.bot;
+                const { Vec3 } = await import('vec3');
+                const fs = await import('fs');
+
+                if (look_type === 'player') {
+                    const playerName = params.player_name;
+                    const direction = params.direction || 'at';
+                    const player = bot.players[playerName]?.entity;
+                    if (!player) {
+                        this.socket.emit('brain-vision-capture-result', {
+                            id, agent_name,
+                            image_base64: '', center_block: '',
+                            success: false,
+                            error: `Could not find player ${playerName}`,
+                        });
+                        return;
+                    }
+                    if (direction === 'with') {
+                        await bot.look(player.yaw, player.pitch);
+                    } else {
+                        await bot.lookAt(new Vec3(player.position.x, player.position.y + player.height, player.position.z));
+                    }
+                } else if (look_type === 'position') {
+                    const { x, y, z } = params;
+                    await bot.lookAt(new Vec3(x, y + 2, z));
+                } else {
+                    this.socket.emit('brain-vision-capture-result', {
+                        id, agent_name,
+                        image_base64: '', center_block: '',
+                        success: false,
+                        error: `Unknown look_type: ${look_type}`,
+                    });
+                    return;
+                }
+
+                const filename = await vi.camera.capture();
+                const imageBuffer = fs.readFileSync(`${vi.fp}/${filename}.jpg`);
+                const image_base64 = imageBuffer.toString('base64');
+                const center_block = vi.getCenterBlockInfo();
+
+                this.socket.emit('brain-vision-capture-result', {
+                    id, agent_name, image_base64, center_block,
+                    success: true,
+                });
+            } catch (error) {
+                console.error('Error in brain-vision-capture:', error);
+                this.socket.emit('brain-vision-capture-result', {
+                    id: data.id, agent_name: data.agent_name,
+                    image_base64: '', center_block: '',
+                    success: false,
+                    error: `Internal error: ${error.message}`,
+                });
+            }
+        });
+
         // Phase 2: Brain sends chat output
         this.socket.on('brain-chat-output', (data) => {
             if (this._brainMode === 'agent') {

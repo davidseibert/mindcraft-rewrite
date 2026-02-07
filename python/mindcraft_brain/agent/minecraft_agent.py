@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from mindcraft_brain.codegen.code_generator import CodeGenerator
     from mindcraft_brain.embeddings.skill_library import SkillLibrary
     from mindcraft_brain.executor.executor import TaskExecutor
+    from mindcraft_brain.vision.interpreter import VisionInterpreter
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +86,7 @@ class MinecraftAgent:
         code_timeout_mins: float = -1,
         relevant_docs_count: int = 5,
         use_executor: bool = False,
+        allow_vision: bool = False,
     ) -> None:
         self.bridge = bridge
         self.agent_name = agent_name
@@ -93,6 +95,8 @@ class MinecraftAgent:
 
         # Filter out commands handled as Python-native tools
         _python_native = {"newAction", "startConversation", "endConversation", "endGoal"}
+        if allow_vision:
+            _python_native.update({"lookAtPlayer", "lookAtPosition"})
         commands_for_tools = [cmd for cmd in ALL_COMMANDS if cmd.name not in _python_native]
 
         # Focus-based tool selection
@@ -117,6 +121,15 @@ class MinecraftAgent:
             # Build newAction tool and add to control focus
             new_action_tool = self._make_new_action_tool()
             self._focused_tools["control"] = self._focused_tools["control"] + [new_action_tool]
+
+        # Vision analysis
+        self.vision_interpreter: VisionInterpreter | None = None
+        if allow_vision:
+            from mindcraft_brain.vision.interpreter import VisionInterpreter as VI
+            self.vision_interpreter = VI(model=model, agent_name=agent_name)
+            vision_tools = self._make_vision_tools()
+            self._focused_tools["converse"] = self._focused_tools["converse"] + [vision_tools[0]]
+            self._focused_tools["build"] = self._focused_tools["build"] + [vision_tools[1]]
 
         # Create the persistent PydanticAI agent (tools swapped per-run via override)
         self.agent = Agent(model)
@@ -589,6 +602,92 @@ class MinecraftAgent:
             description="Call when you have accomplished your goal. Stops self-prompting and the current action.",
             json_schema=schema,
         )
+
+    def _make_vision_tools(self) -> list[Tool]:
+        """Build native Python tools for lookAtPlayer and lookAtPosition."""
+
+        async def look_at_player(player_name: str, direction: str) -> str:
+            """Look at a player or look in the same direction as the player.
+
+            Use this to see what a player is looking at or to look directly at them.
+            """
+            capture = await self.bridge.capture_vision(
+                self.agent_name, "player",
+                {"player_name": player_name, "direction": direction},
+            )
+            if not capture.success:
+                return capture.error or "Vision capture failed."
+
+            prefix = (
+                f"Looking in the same direction as {player_name}\n"
+                if direction == "with"
+                else f"Looking at player {player_name}\n"
+            )
+
+            assert self.vision_interpreter is not None
+            state = self.bridge.agent_states.get(self.agent_name)
+            analysis = await self.vision_interpreter.analyze(
+                capture.image_base64, capture.center_block, state,
+            )
+            return prefix + f'Image analysis: "{analysis}"'
+
+        async def look_at_position(x: int, y: int, z: int) -> str:
+            """Look at specified coordinates and analyze what you see."""
+            capture = await self.bridge.capture_vision(
+                self.agent_name, "position",
+                {"x": x, "y": y, "z": z},
+            )
+            if not capture.success:
+                return capture.error or "Vision capture failed."
+
+            assert self.vision_interpreter is not None
+            state = self.bridge.agent_states.get(self.agent_name)
+            analysis = await self.vision_interpreter.analyze(
+                capture.image_base64, capture.center_block, state,
+            )
+            return f"Looking at coordinate {x}, {y}, {z}\n" + f'Image analysis: "{analysis}"'
+
+        look_player_schema = {
+            "type": "object",
+            "properties": {
+                "player_name": {
+                    "type": "string",
+                    "description": "Name of the target player.",
+                },
+                "direction": {
+                    "type": "string",
+                    "description": 'How to look ("at": look at the player, "with": look in the same direction as the player).',
+                },
+            },
+            "required": ["player_name", "direction"],
+            "additionalProperties": False,
+        }
+
+        look_pos_schema = {
+            "type": "object",
+            "properties": {
+                "x": {"type": "integer", "description": "x coordinate"},
+                "y": {"type": "integer", "description": "y coordinate"},
+                "z": {"type": "integer", "description": "z coordinate"},
+            },
+            "required": ["x", "y", "z"],
+            "additionalProperties": False,
+        }
+
+        return [
+            Tool.from_schema(
+                function=look_at_player,
+                name="lookAtPlayer",
+                description="Look at a player or look in the same direction as the player.",
+                json_schema=look_player_schema,
+            ),
+            Tool.from_schema(
+                function=look_at_position,
+                name="lookAtPosition",
+                description="Look at specified coordinates and analyze what you see.",
+                json_schema=look_pos_schema,
+            ),
+        ]
 
     def refresh_system_prompt(self) -> None:
         """Render the system prompt locally from the latest bridge state."""

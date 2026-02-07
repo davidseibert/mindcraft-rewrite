@@ -14,6 +14,11 @@ import asyncio
 import json
 import logging
 
+import logfire
+
+logfire.configure(send_to_logfire="if-token-present")
+logfire.instrument_pydantic_ai()
+
 from mindcraft_brain.brain.pydantic_brain import PydanticAIBrain
 from mindcraft_brain.bridge.client import MindcraftBridge
 from mindcraft_brain.loop.agentic_loop import AgenticLoop
@@ -41,6 +46,7 @@ async def main(
     relevant_docs: int = 5,
     profile_path: str | None = None,
     use_executor: bool = False,
+    allow_vision: bool = False,
 ) -> None:
     bridge = MindcraftBridge(server_url=server_url)
 
@@ -59,7 +65,10 @@ async def main(
             logger.info("Loaded profile from %s (agent=%s)", profile_path, agent_name)
         else:
             profile = None
-            logger.info("No --profile specified, expecting agent '%s' to already exist", agent_name)
+            logger.info(
+                "No --profile specified, expecting agent '%s' to already exist",
+                agent_name,
+            )
 
         logger.info("Connecting to MindServer at %s ...", server_url)
         await bridge.connect()
@@ -67,7 +76,9 @@ async def main(
         # If we have a profile, create the agent (Python owns lifecycle)
         if profile:
             logger.info("Creating agent %s via MindServer...", agent_name)
-            await bridge.create_agent({"profile": profile, "init_message": "", "load_memory": False})
+            await bridge.create_agent(
+                {"profile": profile, "init_message": "", "load_memory": False}
+            )
             logger.info("Waiting for agent %s to be in game...", agent_name)
             await bridge.wait_for_agent_in_game(agent_name)
 
@@ -79,19 +90,27 @@ async def main(
         skill_library = SkillLibrary(embedding_service=embedding_svc)
 
         mc_agent = MinecraftAgent(
-            bridge, model, agent_name,
-            bots_dir=bots_dir, initial_focus=initial_focus,
+            bridge,
+            model,
+            agent_name,
+            bots_dir=bots_dir,
+            initial_focus=initial_focus,
             skill_library=skill_library,
             allow_insecure_coding=allow_coding,
             code_timeout_mins=code_timeout,
             relevant_docs_count=relevant_docs,
             use_executor=use_executor,
+            allow_vision=allow_vision,
         )
 
         if load_mem:
             data = mc_agent.conversation.load()
             if data:
-                logger.info("Loaded memory (%d chars, %d turns)", len(data.memory), len(data.turns))
+                logger.info(
+                    "Loaded memory (%d chars, %d turns)",
+                    len(data.memory),
+                    len(data.turns),
+                )
             else:
                 logger.info("No existing memory file found.")
 
@@ -122,7 +141,9 @@ async def main(
         bridge.set_bot_chat_handler(bot_chat_handler)
 
         # Self-prompter control
-        async def self_prompt_control(agent: str, action: str, prompt: str | None) -> None:
+        async def self_prompt_control(
+            agent: str, action: str, prompt: str | None
+        ) -> None:
             if action == "start" and prompt:
                 await mc_agent.start_self_prompting(prompt)
             elif action == "pause" or action == "stop":
@@ -130,7 +151,9 @@ async def main(
 
         bridge.set_self_prompt_handler(self_prompt_control)
 
-        logger.info("Brain running (model=%s, mode=%s). Press Ctrl+C to stop.", model, mode)
+        logger.info(
+            "Brain running (model=%s, mode=%s). Press Ctrl+C to stop.", model, mode
+        )
 
         try:
             await bridge.sio.wait()
@@ -143,7 +166,9 @@ async def main(
                 try:
                     await bridge.destroy_agent(agent_name)
                 except Exception:
-                    logger.warning("Failed to destroy agent %s", agent_name, exc_info=True)
+                    logger.warning(
+                        "Failed to destroy agent %s", agent_name, exc_info=True
+                    )
             await bridge.disconnect()
 
     else:
@@ -160,7 +185,9 @@ async def main(
 
             async def handle_message_agentic(msg: BrainHandleMessage) -> None:
                 # Update self-prompter context for future self-prompt iterations
-                self_prompter.update_context(msg.history, msg.settings, msg.command_list)
+                self_prompter.update_context(
+                    msg.history, msg.settings, msg.command_list
+                )
 
                 used_command = await agentic_loop.handle_message(
                     source=msg.source,
@@ -171,11 +198,15 @@ async def main(
                     settings=msg.settings,
                     command_list=msg.command_list,
                 )
-                await bridge.send_handle_message_done(msg.agent_name, msg.id, used_command)
+                await bridge.send_handle_message_done(
+                    msg.agent_name, msg.id, used_command
+                )
 
             bridge.set_handle_message_handler(handle_message_agentic)
 
-            async def self_prompt_control_agentic(agent: str, action: str, prompt: str | None) -> None:
+            async def self_prompt_control_agentic(
+                agent: str, action: str, prompt: str | None
+            ) -> None:
                 if action == "start" and prompt:
                     await self_prompter.start(prompt)
                 elif action == "pause":
@@ -191,7 +222,9 @@ async def main(
         logger.info("Registering as brain for agent: %s (mode=%s)", agent_name, mode)
         await bridge.register_as_brain(agent_name, mode=mode)
 
-        logger.info("Brain running (model=%s, mode=%s). Press Ctrl+C to stop.", model, mode)
+        logger.info(
+            "Brain running (model=%s, mode=%s). Press Ctrl+C to stop.", model, mode
+        )
 
         try:
             await bridge.sio.wait()
@@ -204,36 +237,94 @@ async def main(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run PydanticAI brain for Mindcraft")
-    parser.add_argument("--agent", default="andy", help="Agent name (default: andy, overridden by --profile)")
-    parser.add_argument("--profile", default=None,
-                        help="Path to profile JSON (agent mode: creates/destroys agent automatically)")
-    parser.add_argument("--model", default="openai:gpt-4.1-nano", help="PydanticAI model string")
-    parser.add_argument("--server", default="http://localhost:8080", help="MindServer URL")
-    parser.add_argument("--mode", default="agent", choices=["prompt", "agentic", "agent"],
-                        help="Brain mode: 'prompt' (Phase 1), 'agentic' (Phase 2), 'agent' (Phase 3, default)")
-    parser.add_argument("--bots-dir", default="./bots", help="Path to bots directory (default: ./bots)")
-    parser.add_argument("--load-mem", action="store_true", help="Load memory from bots/<name>/memory.json on start")
-    parser.add_argument("--focus", default="gather",
-                        choices=["gather", "craft", "build", "combat", "manage", "converse", "control"],
-                        help="Initial focus area (default: gather)")
-    parser.add_argument("--embedding-model", default="text-embedding-3-small",
-                        help="Embedding model for skill library (default: text-embedding-3-small)")
-    parser.add_argument("--allow-coding", action="store_true",
-                        help="Enable newAction code generation (insecure: runs LLM-generated JS)")
-    parser.add_argument("--code-timeout", type=float, default=-1,
-                        help="Code execution timeout in minutes (-1 for default 5min)")
-    parser.add_argument("--relevant-docs", type=int, default=5,
-                        help="Number of relevant skill docs for coding prompt (default: 5)")
-    parser.add_argument("--use-executor", action="store_true",
-                        help="Enable executor sub-agent system for structured task execution")
+    parser.add_argument(
+        "--agent",
+        default="andy",
+        help="Agent name (default: andy, overridden by --profile)",
+    )
+    parser.add_argument(
+        "--profile",
+        default=None,
+        help="Path to profile JSON (agent mode: creates/destroys agent automatically)",
+    )
+    parser.add_argument(
+        "--model", default="openai:gpt-4.1-nano", help="PydanticAI model string"
+    )
+    parser.add_argument(
+        "--server", default="http://localhost:8080", help="MindServer URL"
+    )
+    parser.add_argument(
+        "--mode",
+        default="agent",
+        choices=["prompt", "agentic", "agent"],
+        help="Brain mode: 'prompt' (Phase 1), 'agentic' (Phase 2), 'agent' (Phase 3, default)",
+    )
+    parser.add_argument(
+        "--bots-dir", default="./bots", help="Path to bots directory (default: ./bots)"
+    )
+    parser.add_argument(
+        "--load-mem",
+        action="store_true",
+        help="Load memory from bots/<name>/memory.json on start",
+    )
+    parser.add_argument(
+        "--focus",
+        default="gather",
+        choices=["gather", "craft", "build", "combat", "manage", "converse", "control"],
+        help="Initial focus area (default: gather)",
+    )
+    parser.add_argument(
+        "--embedding-model",
+        default="text-embedding-3-small",
+        help="Embedding model for skill library (default: text-embedding-3-small)",
+    )
+    parser.add_argument(
+        "--allow-coding",
+        action="store_true",
+        help="Enable newAction code generation (insecure: runs LLM-generated JS)",
+    )
+    parser.add_argument(
+        "--code-timeout",
+        type=float,
+        default=-1,
+        help="Code execution timeout in minutes (-1 for default 5min)",
+    )
+    parser.add_argument(
+        "--relevant-docs",
+        type=int,
+        default=5,
+        help="Number of relevant skill docs for coding prompt (default: 5)",
+    )
+    parser.add_argument(
+        "--use-executor",
+        action="store_true",
+        help="Enable executor sub-agent system for structured task execution",
+    )
+    parser.add_argument(
+        "--allow-vision",
+        action="store_true",
+        help="Enable vision analysis (lookAtPlayer/lookAtPosition use Python LLM)",
+    )
     args = parser.parse_args()
 
     try:
-        asyncio.run(main(
-            args.agent, args.model, args.server, args.mode,
-            args.bots_dir, args.load_mem, args.focus, args.embedding_model,
-            args.allow_coding, args.code_timeout, args.relevant_docs,
-            args.profile, args.use_executor,
-        ))
+        asyncio.run(
+            main(
+                args.agent,
+                args.model,
+                args.server,
+                args.mode,
+                args.bots_dir,
+                args.load_mem,
+                args.focus,
+                args.embedding_model,
+                args.allow_coding,
+                args.code_timeout,
+                args.relevant_docs,
+                args.profile,
+                args.use_executor,
+                args.allow_vision,
+            )
+        )
     except KeyboardInterrupt:
         logger.info("Brain stopped by user.")

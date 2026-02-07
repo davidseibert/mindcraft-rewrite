@@ -74,6 +74,7 @@ async def run_single_task(
     model: str,
     profile_path: str,
     server_url: str,
+    allow_vision: bool = False,
 ) -> TaskOutput:
     """Run a single task (single or multi-agent) and return the output."""
     set_eval_attribute("model", model)
@@ -143,6 +144,7 @@ async def run_single_task(
                 skill_library=skill_library,
                 allow_insecure_coding=True,
                 use_executor=True,
+                allow_vision=allow_vision,
             )
             agent.refresh_system_prompt()
             minecraft_agents.append(agent)

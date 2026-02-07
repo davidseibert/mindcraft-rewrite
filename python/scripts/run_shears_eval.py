@@ -35,7 +35,7 @@ PROFILE_PATH = "../andy.json"
 SERVER_URL = "http://localhost:8080"
 
 
-async def main(model: str) -> None:
+async def main(model: str, allow_vision: bool = False) -> None:
     dataset: Dataset[TaskInputs, TaskOutput, TaskExpected] = Dataset(
         cases=[
             Case(
@@ -63,7 +63,7 @@ async def main(model: str) -> None:
     )
 
     async def task(inputs: TaskInputs) -> TaskOutput:
-        return await run_single_task(inputs, model, PROFILE_PATH, SERVER_URL)
+        return await run_single_task(inputs, model, PROFILE_PATH, SERVER_URL, allow_vision=allow_vision)
 
     report = await dataset.evaluate(
         task=task,
@@ -76,9 +76,11 @@ async def main(model: str) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Simple shears crafting eval")
     parser.add_argument("--model", default=DEFAULT_MODEL, help=f"PydanticAI model string (default: {DEFAULT_MODEL})")
+    parser.add_argument("--allow-vision", action="store_true",
+                        help="Enable vision analysis (lookAtPlayer/lookAtPosition use Python LLM)")
     args = parser.parse_args()
 
     try:
-        asyncio.run(main(args.model))
+        asyncio.run(main(args.model, allow_vision=args.allow_vision))
     except KeyboardInterrupt:
         logfire.info("Eval stopped by user.")

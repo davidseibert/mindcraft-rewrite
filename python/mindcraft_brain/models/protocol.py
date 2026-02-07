@@ -133,3 +133,11 @@ class CodeExecutionResult(BaseModel):
     lint_error: str | None = None
     runtime_error: str | None = None
     success: bool = False
+
+
+class VisionCaptureResult(BaseModel):
+    """Result of a vision capture request (lookAt + screenshot)."""
+    image_base64: str = ""
+    center_block: str = ""
+    success: bool = False
+    error: str | None = None

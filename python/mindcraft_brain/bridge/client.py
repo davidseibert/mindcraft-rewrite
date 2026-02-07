@@ -15,6 +15,7 @@ from mindcraft_brain.models.protocol import (
     BrainPromptResponse,
     CodeExecutionResult,
     HistoryEntry,
+    VisionCaptureResult,
 )
 from mindcraft_brain.models.state import AgentFullState, AgentStatus
 
@@ -44,6 +45,7 @@ class MindcraftBridge:
         self._pending_execute_commands: dict[str, asyncio.Future[str | None]] = {}
         self._pending_server_commands: dict[str, asyncio.Future[None]] = {}
         self._pending_execute_code: dict[str, asyncio.Future[CodeExecutionResult]] = {}
+        self._pending_vision_capture: dict[str, asyncio.Future[VisionCaptureResult]] = {}
         self._register_handlers()
 
     def _register_handlers(self) -> None:
@@ -151,6 +153,21 @@ class MindcraftBridge:
                 ))
             else:
                 logger.warning("Received brain-execute-code-result for unknown id: %s", request_id)
+
+        # Phase 7c: JS returns vision capture result
+        @self.sio.on("brain-vision-capture-result")
+        async def on_brain_vision_capture_result(data: dict[str, Any]):
+            request_id = data.get("id")
+            future = self._pending_vision_capture.pop(request_id, None)
+            if future and not future.done():
+                future.set_result(VisionCaptureResult(
+                    image_base64=data.get("image_base64", ""),
+                    center_block=data.get("center_block", ""),
+                    success=data.get("success", False),
+                    error=data.get("error"),
+                ))
+            else:
+                logger.warning("Received brain-vision-capture-result for unknown id: %s", request_id)
 
         # Phase 2: Self-prompter control from JS
         @self.sio.on("brain-self-prompt-start")
@@ -303,6 +320,45 @@ class MindcraftBridge:
             logger.warning("Code execution timed out after %.0fs", timeout)
             return CodeExecutionResult(
                 output="", runtime_error=f"Code execution timed out after {timeout:.0f}s", success=False,
+            )
+
+    # --- Phase 7c: Vision capture ---
+
+    async def capture_vision(
+        self,
+        agent_name: str,
+        look_type: str,
+        params: dict[str, Any],
+        timeout: float = 10.0,
+    ) -> VisionCaptureResult:
+        """Ask JS to look at a target, capture a screenshot, and return it.
+
+        Args:
+            agent_name: The agent performing the capture.
+            look_type: ``"player"`` or ``"position"``.
+            params: For player: ``{player_name, direction}``. For position: ``{x, y, z}``.
+            timeout: Seconds to wait for the capture result.
+
+        Returns:
+            A :class:`VisionCaptureResult` with base64 image and center block info.
+        """
+        request_id = uuid.uuid4().hex
+        loop = asyncio.get_event_loop()
+        future: asyncio.Future[VisionCaptureResult] = loop.create_future()
+        self._pending_vision_capture[request_id] = future
+        await self.sio.emit("brain-vision-capture", {
+            "id": request_id,
+            "agent_name": agent_name,
+            "look_type": look_type,
+            "params": params,
+        })
+        try:
+            return await asyncio.wait_for(future, timeout=timeout)
+        except asyncio.TimeoutError:
+            self._pending_vision_capture.pop(request_id, None)
+            logger.warning("Vision capture timed out after %.0fs", timeout)
+            return VisionCaptureResult(
+                error=f"Vision capture timed out after {timeout:.0f}s", success=False,
             )
 
     # --- Phase 9: Bot-to-bot chat ---
