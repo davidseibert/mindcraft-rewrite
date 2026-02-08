@@ -43,7 +43,11 @@ logger = logging.getLogger("main")
 app = typer.Typer(add_completion=False)
 
 
+OLLAMA_NUM_CTX = 8192
+
+
 def _build_model_settings(
+    model: str,
     temperature: float | None = None,
     max_tokens: int | None = None,
     top_p: float | None = None,
@@ -56,6 +60,8 @@ def _build_model_settings(
         kwargs["max_tokens"] = max_tokens
     if top_p is not None:
         kwargs["top_p"] = top_p
+    if model.startswith("ollama:"):
+        kwargs["extra_body"] = {"options": {"num_ctx": OLLAMA_NUM_CTX}}
     return ModelSettings(**kwargs) if kwargs else None
 
 
@@ -184,7 +190,7 @@ async def _brain(
         await bridge.disconnect()
 
 
-DEFAULT_MODEL = "ollama:qwen2.5:7b"
+DEFAULT_MODEL = "gateway/openai:gpt-4o-mini"
 
 @app.command()
 def brain(
@@ -197,7 +203,7 @@ def brain(
     bots_dir: Annotated[str, typer.Option(help="Path to bots directory")] = "./bots",
     load_mem: Annotated[bool, typer.Option(help="Load memory from bots/<name>/memory.json")] = False,
     focus: Annotated[str, typer.Option(help="Initial focus area")] = "gather",
-    embedding_model: Annotated[str, typer.Option(help="Embedding model for skill library")] = "ollama:embeddinggemma",
+    embedding_model: Annotated[str, typer.Option(help="Embedding model for skill library")] = "openai:text-embedding-3-small",
     allow_coding: Annotated[bool, typer.Option(help="Enable newAction code generation")] = True,
     code_timeout: Annotated[float, typer.Option(help="Code execution timeout in minutes (-1=default)")] = -1,
     relevant_docs: Annotated[int, typer.Option(help="Number of relevant skill docs for coding")] = 5,
@@ -205,7 +211,7 @@ def brain(
     allow_vision: Annotated[bool, typer.Option(help="Enable vision tools")] = False,
 ) -> None:
     """Create a bot and run the brain interactively (Ctrl+C to stop)."""
-    model_settings = _build_model_settings(temperature, max_tokens, top_p)
+    model_settings = _build_model_settings(model, temperature, max_tokens, top_p)
 
     try:
         asyncio.run(
@@ -309,7 +315,7 @@ async def _run(
     use_executor: bool,
     allow_insecure_coding: bool,
     allow_vision: bool,
-    embedding_model: str = "ollama:embeddinggemma",
+    embedding_model: str = "openai:text-embedding-3-small",
 ) -> list[dict[str, Any]]:
     """Run the task for N iterations, reusing the same bot."""
     from mindcraft_brain.evals.runner import get_inventory
@@ -424,10 +430,10 @@ def run(
     use_executor: Annotated[bool, typer.Option(help="Use deterministic task executor")] = True,
     allow_coding: Annotated[bool, typer.Option(help="Allow code generation (newAction)")] = True,
     allow_vision: Annotated[bool, typer.Option(help="Enable vision tools")] = False,
-    embedding_model: Annotated[str, typer.Option(help="Embedding model for skill library")] = "ollama:embeddinggemma",
+    embedding_model: Annotated[str, typer.Option(help="Embedding model for skill library")] = "openai:text-embedding-3-small",
 ) -> None:
     """Reset world, set up task, and run the agent N times."""
-    model_settings = _build_model_settings(temperature, max_tokens, top_p)
+    model_settings = _build_model_settings(model, temperature, max_tokens, top_p)
 
     task = dict(BASELINE_TASK)
     task["timeout"] = timeout
@@ -468,7 +474,7 @@ def eval_cmd(
     agent_name: Annotated[str, typer.Option(help="Base agent name")] = "andy",
     server: Annotated[str, typer.Option(help="MindServer URL")] = "http://localhost:8080",
     allow_vision: Annotated[bool, typer.Option(help="Enable vision tools")] = False,
-    embedding_model: Annotated[str, typer.Option(help="Embedding model for skill library")] = "ollama:embeddinggemma",
+    embedding_model: Annotated[str, typer.Option(help="Embedding model for skill library")] = "openai:text-embedding-3-small",
 ) -> None:
     """Run task evaluations from a JSON dataset."""
     from mindcraft_brain.evals.runner import run_single_task

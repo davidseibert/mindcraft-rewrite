@@ -13,7 +13,9 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 from uuid import uuid4
 
-from pydantic_ai import Agent, Tool
+import logfire
+import mlflow
+from pydantic_ai import Agent, ModelRetry, Tool
 from pydantic_ai.messages import ModelResponse
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
@@ -142,7 +144,30 @@ class MinecraftAgent:
         self._focused_tools["craft"] = self._focused_tools["craft"] + [wiki_tool]
 
         # Create the persistent PydanticAI agent (tools swapped per-run via override)
-        self.agent = Agent(model, model_settings=model_settings)
+        self.agent = Agent(model, model_settings=model_settings, retries=3)
+
+        @self.agent.output_validator
+        def catch_text_tool_calls(data: str) -> str:
+            """Detect when the model writes tool calls as text instead of using structured tool calling."""
+            if not data:
+                return data
+            stripped = data.strip()
+            # Case 1: JSON-formatted tool call as text
+            if '"name"' in stripped and ('"arguments"' in stripped or '"parameters"' in stripped):
+                logger.warning("Model output JSON tool call as text: %s", stripped[:120])
+                raise ModelRetry(
+                    "You wrote a tool call as JSON text. Do NOT write JSON tool calls in your response. "
+                    "Instead, use the tool calling API to call tools directly."
+                )
+            # Case 2: bare tool name as text (e.g. "inventory", "nearbyBlocks")
+            tool_names = {t.name for t in self._get_current_tools() if hasattr(t, "name")}
+            if stripped in tool_names:
+                logger.warning("Model output bare tool name as text: %s", stripped)
+                raise ModelRetry(
+                    f"You wrote '{stripped}' as plain text. Do not write tool names as text. "
+                    f"Call the {stripped} tool directly using the tool calling API."
+                )
+            return data
 
         # Conversation history with summarization and persistence
         self.conversation = ConversationHistory(agent_name, model, bots_dir)
@@ -268,12 +293,14 @@ class MinecraftAgent:
 
         Returns True if the agent used at least one command.
         """
-        if self.executor is not None:
-            planned = await self._try_planned_execution(goal, timeout)
-            if planned is not None:
-                return planned
+        with logfire.span("run_task {goal}", goal=goal, timeout=timeout), \
+             mlflow.start_span(name=f"run_task: {goal}") as _mlflow_span:
+            if self.executor is not None:
+                planned = await self._try_planned_execution(goal, timeout)
+                if planned is not None:
+                    return planned
 
-        return await self._flat_run_task(goal, timeout)
+            return await self._flat_run_task(goal, timeout)
 
     async def _try_planned_execution(self, goal: str, timeout: float) -> bool | None:
         """Try to execute a goal using the deterministic planner + executor.
@@ -385,60 +412,62 @@ class MinecraftAgent:
         no_command_count = 0
 
         try:
-            while self._self_prompt_active:
-                remaining = self._deadline - asyncio.get_event_loop().time()
-                if remaining <= 0:
-                    logger.info("Task timed out after %.0fs", timeout)
-                    break
-
-                prompt = (
-                    f"You are self-prompting with the goal: '{goal}'. "
-                    f"Check your inventory first, then decide the single next "
-                    f"step to make progress. Do not repeat completed actions. Respond:"
-                )
-
-                try:
-                    self.refresh_system_prompt()
-                    tools = self._get_current_tools()
-                    with self.agent.override(tools=tools):
-                        result = await asyncio.wait_for(
-                            self.agent.run(
-                                prompt,
-                                message_history=self.conversation.messages,
-                                instructions=self._system_prompt,
-                                usage_limits=UsageLimits(request_limit=200),
-                            ),
-                            timeout=min(remaining, 120),
-                        )
-                except asyncio.TimeoutError:
-                    logger.warning("Agent run timed out")
-                    break
-                except Exception as exc:
-                    if "request_limit" in str(exc):
-                        logger.warning("Request limit reached: %s", exc)
-                        break
-                    raise
-
-                await self.conversation.update_from_result(result.all_messages())
-                output = result.output
-
-                # Check if any tool was called in this run
-                tool_called = _run_used_tools(result)
-                if tool_called:
-                    used_command = True
-                    no_command_count = 0
-                else:
-                    no_command_count += 1
-                    if no_command_count >= MAX_NO_COMMAND:
-                        logger.warning(
-                            "No command in last %d prompts, stopping", MAX_NO_COMMAND
-                        )
+            with logfire.span("flat_run_task {goal}", goal=goal, timeout=timeout), \
+                 mlflow.start_span(name=f"flat_run_task: {goal}") as _mlflow_span:
+                while self._self_prompt_active:
+                    remaining = self._deadline - asyncio.get_event_loop().time()
+                    if remaining <= 0:
+                        logger.info("Task timed out after %.0fs", timeout)
                         break
 
-                if output and output.strip():
-                    await self.route_response("system", output)
+                    prompt = (
+                        f"You are self-prompting with the goal: '{goal}'. "
+                        f"Check your inventory first, then decide the single next "
+                        f"step to make progress. Do not repeat completed actions. Respond:"
+                    )
 
-                await asyncio.sleep(SELF_PROMPT_COOLDOWN)
+                    try:
+                        self.refresh_system_prompt()
+                        tools = self._get_current_tools()
+                        with self.agent.override(tools=tools):
+                            result = await asyncio.wait_for(
+                                self.agent.run(
+                                    prompt,
+                                    message_history=self.conversation.messages,
+                                    instructions=self._system_prompt,
+                                    usage_limits=UsageLimits(request_limit=200),
+                                ),
+                                timeout=min(remaining, 120),
+                            )
+                    except asyncio.TimeoutError:
+                        logger.warning("Agent run timed out")
+                        break
+                    except Exception as exc:
+                        if "request_limit" in str(exc):
+                            logger.warning("Request limit reached: %s", exc)
+                            break
+                        raise
+
+                    await self.conversation.update_from_result(result.all_messages())
+                    output = result.output
+
+                    # Check if any tool was called in this run
+                    tool_called = _run_used_tools(result)
+                    if tool_called:
+                        used_command = True
+                        no_command_count = 0
+                    else:
+                        no_command_count += 1
+                        if no_command_count >= MAX_NO_COMMAND:
+                            logger.warning(
+                                "No command in last %d prompts, stopping", MAX_NO_COMMAND
+                            )
+                            break
+
+                    if output and output.strip():
+                        await self.route_response("system", output)
+
+                    await asyncio.sleep(SELF_PROMPT_COOLDOWN)
 
         finally:
             self._self_prompt_active = False
@@ -493,43 +522,45 @@ class MinecraftAgent:
         """Internal self-prompting loop."""
         no_command_count = 0
         try:
-            while self._self_prompt_active and self.goal:
-                prompt = (
-                    f"You are self-prompting with the goal: '{self.goal}'. "
-                    f"Check your inventory first, then decide the single next "
-                    f"step to make progress. Do not repeat completed actions. Respond:"
-                )
-                self.refresh_system_prompt()
-                tools = self._get_current_tools()
-                with self.agent.override(tools=tools):
-                    result = await self.agent.run(
-                        prompt,
-                        message_history=self.conversation.messages,
-                        instructions=self._system_prompt,
-                        usage_limits=UsageLimits(request_limit=200),
+            with logfire.span("self_prompt_loop {goal}", goal=self.goal), \
+                 mlflow.start_span(name=f"self_prompt_loop: {self.goal}") as _mlflow_span:
+                while self._self_prompt_active and self.goal:
+                    prompt = (
+                        f"You are self-prompting with the goal: '{self.goal}'. "
+                        f"Check your inventory first, then decide the single next "
+                        f"step to make progress. Do not repeat completed actions. Respond:"
                     )
-                await self.conversation.update_from_result(result.all_messages())
-
-                tool_called = _run_used_tools(result)
-                if tool_called:
-                    no_command_count = 0
-                else:
-                    no_command_count += 1
-                    if no_command_count >= MAX_NO_COMMAND:
-                        logger.warning(
-                            "No command in last %d self-prompts, stopping",
-                            MAX_NO_COMMAND,
+                    self.refresh_system_prompt()
+                    tools = self._get_current_tools()
+                    with self.agent.override(tools=tools):
+                        result = await self.agent.run(
+                            prompt,
+                            message_history=self.conversation.messages,
+                            instructions=self._system_prompt,
+                            usage_limits=UsageLimits(request_limit=200),
                         )
-                        await self.route_response(
-                            "system",
-                            f"Agent did not use command in the last {MAX_NO_COMMAND} auto-prompts. Stopping.",
-                        )
-                        break
+                    await self.conversation.update_from_result(result.all_messages())
 
-                if result.output and result.output.strip():
-                    await self.route_response("system", result.output)
+                    tool_called = _run_used_tools(result)
+                    if tool_called:
+                        no_command_count = 0
+                    else:
+                        no_command_count += 1
+                        if no_command_count >= MAX_NO_COMMAND:
+                            logger.warning(
+                                "No command in last %d self-prompts, stopping",
+                                MAX_NO_COMMAND,
+                            )
+                            await self.route_response(
+                                "system",
+                                f"Agent did not use command in the last {MAX_NO_COMMAND} auto-prompts. Stopping.",
+                            )
+                            break
 
-                await asyncio.sleep(SELF_PROMPT_COOLDOWN)
+                    if result.output and result.output.strip():
+                        await self.route_response("system", result.output)
+
+                    await asyncio.sleep(SELF_PROMPT_COOLDOWN)
         except asyncio.CancelledError:
             pass
         except Exception:

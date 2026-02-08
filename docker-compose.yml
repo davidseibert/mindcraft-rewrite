@@ -58,6 +58,8 @@ services:
     image: ollama/ollama:latest
     ports:
       - "11434:11434"
+    environment:
+      OLLAMA_CONTEXT_LENGTH: 8192
     volumes:
       - ollama-data:/root/.ollama
     deploy:
@@ -72,7 +74,6 @@ services:
       - |
         ollama serve &
         until ollama list >/dev/null 2>&1; do sleep 0.5; done
-        ollama pull qwen2.5:7b
         ollama pull embeddinggemma
         wait
 
