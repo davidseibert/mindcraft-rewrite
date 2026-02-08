@@ -217,6 +217,7 @@ class MinecraftAgent:
             message = f"Recent behaviors log:\n{behavior_log}\n\n{message}"
 
         self.refresh_system_prompt()
+        old_focus = self._current_focus
         tools = self._get_current_tools()
         with self.agent.override(tools=tools):
             result = await self.agent.run(
@@ -227,6 +228,20 @@ class MinecraftAgent:
 
         # Update persistent history with all messages from this run
         await self.conversation.update_from_result(result.all_messages())
+
+        # If focus changed during the run, re-run with the new tools so the
+        # model can actually use them (the override was locked to the old set).
+        if self._current_focus != old_focus:
+            logger.info("Focus changed (%s -> %s), re-running with new tools", old_focus, self._current_focus)
+            self.refresh_system_prompt()
+            tools = self._get_current_tools()
+            with self.agent.override(tools=tools):
+                result = await self.agent.run(
+                    "Continue with your task using the new tools.",
+                    message_history=self.conversation.messages,
+                    instructions=self._system_prompt,
+                )
+            await self.conversation.update_from_result(result.all_messages())
 
         # Extract the text output and route it
         output = result.output

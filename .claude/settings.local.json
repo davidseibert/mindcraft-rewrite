@@ -17,7 +17,8 @@
       "Bash(docker compose:*)",
       "WebFetch(domain:dspy.ai)",
       "WebFetch(domain:cdn.openai.com)",
-      "WebFetch(domain:arxiv.org)"
+      "WebFetch(domain:arxiv.org)",
+      "Bash(nvidia-smi:*)"
     ]
   }
 }

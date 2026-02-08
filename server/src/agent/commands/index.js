@@ -36,12 +36,6 @@ export function containsCommand(message) {
     return null;
 }
 
-export function commandExists(commandName) {
-    if (!commandName.startsWith("!"))
-        commandName = "!" + commandName;
-    return commandMap[commandName] !== undefined;
-}
-
 /**
  * Converts a string into a boolean.
  * @param {string} input

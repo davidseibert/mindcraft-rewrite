@@ -63,7 +63,10 @@ export function parseKickReason(reason) {
     let fallback = raw;
     try {
         const obj = typeof reason === 'string' ? JSON.parse(reason) : reason;
-        fallback = obj.translate || obj.text || (obj.value?.translate) || raw;
+        const extracted = obj.translate || obj.text || (obj.value?.translate);
+        fallback = extracted
+            ? (typeof extracted === 'string' ? extracted : JSON.stringify(extracted))
+            : raw;
     } catch (_) {}
     
     return { type: 'other', msg: `Disconnected: ${fallback}`, isFatal: true };

@@ -3,7 +3,7 @@ import { Coder } from './coder.js';
 import { VisionInterpreter } from './vision/vision_interpreter.js';
 import { initModes } from './modes.js';
 import { initBot } from '../utils/mcdata.js';
-import { containsCommand, commandExists, executeCommand, blacklistCommands } from './commands/index.js';
+import { blacklistCommands } from './commands/index.js';
 import { ActionManager } from './action_manager.js';
 import { MemoryBank } from './memory_bank.js';
 import { addBrowserViewer } from './vision/browser_viewer.js';
@@ -172,7 +172,7 @@ export class Agent {
         };
 
         if (init_message) {
-            await this.handleMessage('system', init_message, 2);
+            await this.handleMessage('system', init_message);
         }
         else {
             this.openChat("Hello world! I am "+this.name);
@@ -193,10 +193,10 @@ export class Agent {
 
     requestInterrupt() {
         this.bot.interrupt_code = true;
-        this.bot.stopDigging();
-        this.bot.collectBlock.cancelTask();
-        this.bot.pathfinder.stop();
-        this.bot.pvp.stop();
+        try { this.bot.stopDigging(); } catch (_) {}
+        try { this.bot.collectBlock.cancelTask(); } catch (_) {}
+        try { this.bot.pathfinder.stop(); } catch (_) {}
+        try { this.bot.pvp.stop(); } catch (_) {}
     }
 
     clearBotLogs() {
@@ -212,28 +212,17 @@ export class Agent {
         }
     }
 
-    async handleMessage(source, message, max_responses=null) {
+    async handleMessage(source, message) {
         await this.checkTaskDone();
         if (!source || !message) {
             console.warn('Received empty message from', source);
             return false;
         }
 
-        // Forced command fast-path — only for direct user input
+        // Any ! prefix from a user = interrupt current action
         const isUserInput = source !== 'system' && source !== this.name && !this._isOtherAgent(source);
-        if (isUserInput) {
-            const user_command_name = containsCommand(message);
-            if (user_command_name) {
-                if (!commandExists(user_command_name)) {
-                    this.routeResponse(source, `Command '${user_command_name}' does not exist.`);
-                    return false;
-                }
-                this.routeResponse(source, `*${source} used ${user_command_name.substring(1)}*`);
-                let execute_res = await executeCommand(this, message);
-                if (execute_res)
-                    this.routeResponse(source, execute_res);
-                return true;
-            }
+        if (isUserInput && message.startsWith('!')) {
+            this.requestInterrupt();
         }
 
         console.log('received message from', source, ':', message);
@@ -276,6 +265,8 @@ export class Agent {
     async openChat(message) {
         // newlines are interpreted as separate chats, which triggers spam filters. replace them with spaces
         message = message.replaceAll('\n', ' ');
+        // strip characters that Minecraft considers illegal (§, control chars, etc.)
+        message = message.replace(/[\x00-\x1F\x7F-\x9F§]/g, '');
 
         if (settings.only_chat_with.length > 0) {
             for (let username of settings.only_chat_with) {
