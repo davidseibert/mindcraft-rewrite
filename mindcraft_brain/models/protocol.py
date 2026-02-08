@@ -2,52 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
-
 from pydantic import BaseModel
-
-
-class ChatMessage(BaseModel):
-    role: Literal["user", "assistant", "system"]
-    content: str
-
-
-class BrainConnectMessage(BaseModel):
-    agent_name: str
-    mode: str = "prompt"  # "prompt" (Phase 1) or "agentic" (Phase 2)
-
-
-class BrainExecuteCommand(BaseModel):
-    agent_name: str
-    command: str
-
-
-class BrainPromptRequest(BaseModel):
-    """JS asks Python for an LLM response (Phase 1)."""
-    agent_name: str
-    id: str
-    history: list[ChatMessage]
-    system_prompt: str
-
-
-class BrainPromptResponse(BaseModel):
-    """Python returns an LLM response to JS (Phase 1)."""
-    agent_name: str
-    id: str
-    response: str
-
-
-# --- Phase 2 models ---
-
-
-class CommandInfo(BaseModel):
-    name: str
-    is_action: bool
-
-
-class HandleMessageSettings(BaseModel):
-    max_commands: int
-    show_command_syntax: str  # "full" | "shortened" | "none"
 
 
 class BrainHandleMessage(BaseModel):
@@ -64,21 +19,6 @@ class BrainHandleMessageDone(BaseModel):
     id: str
     agent_name: str
     used_command: bool
-
-
-class BrainBuildPrompt(BaseModel):
-    """Python asks JS to build the system prompt."""
-    id: str
-    agent_name: str
-    history: list[ChatMessage]
-    template: str | None = None
-
-
-class BrainBuildPromptResult(BaseModel):
-    """JS returns the built system prompt."""
-    id: str
-    agent_name: str
-    system_prompt: str
 
 
 class BrainExecuteCommandRequest(BaseModel):
@@ -102,17 +42,6 @@ class BrainChatOutput(BaseModel):
     agent_name: str
     message: str
     source: str
-
-
-class HistoryEntry(BaseModel):
-    name: str
-    content: str
-
-
-class BrainHistorySync(BaseModel):
-    """Python sends history entries to persist in JS."""
-    agent_name: str
-    entries: list[HistoryEntry]
 
 
 class BrainSelfPromptControl(BaseModel):

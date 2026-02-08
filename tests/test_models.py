@@ -3,7 +3,6 @@
 import pytest
 
 from mindcraft_brain.models.state import AgentFullState, AgentStatus
-from mindcraft_brain.models.protocol import BrainPromptRequest
 
 
 SAMPLE_FULL_STATE = {
@@ -119,23 +118,3 @@ class TestAgentStatus:
         assert status.viewerPort is None
 
 
-class TestBrainPromptRequest:
-    def test_round_trip(self):
-        data = {
-            "agent_name": "andy",
-            "id": "req-001",
-            "history": [
-                {"role": "system", "content": "You are a helpful Minecraft bot."},
-                {"role": "user", "content": "Hello andy!"},
-                {"role": "assistant", "content": "Hi there!"},
-            ],
-            "system_prompt": "You are a Minecraft bot named andy.",
-        }
-        request = BrainPromptRequest.model_validate(data)
-        assert request.agent_name == "andy"
-        assert len(request.history) == 3
-        assert request.history[0].role == "system"
-
-        dumped = request.model_dump()
-        reparsed = BrainPromptRequest.model_validate(dumped)
-        assert reparsed == request

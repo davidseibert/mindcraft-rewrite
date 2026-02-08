@@ -15,7 +15,9 @@
       "Bash(git rm:*)",
       "Bash(docker compose exec:*)",
       "Bash(docker compose:*)",
-      "WebFetch(domain:dspy.ai)"
+      "WebFetch(domain:dspy.ai)",
+      "WebFetch(domain:cdn.openai.com)",
+      "WebFetch(domain:arxiv.org)"
     ]
   }
 }
