@@ -279,18 +279,27 @@ class MindcraftBridge:
         })
 
     async def send_server_command(
-        self, agent_name: str, command: str, timeout: float = 10.0
+        self, agent_name: str, command: str, timeout: float = 10.0,
+        wait: bool = True,
     ) -> None:
-        """Send a raw server command (e.g. /give, /clear) via bot.chat()."""
+        """Send a raw server command (e.g. /give, /clear) via bot.chat().
+
+        When *wait* is False the command is fired and the method returns
+        immediately without waiting for a result callback.  Useful when
+        the caller is not the registered brain (results are routed to
+        the brain socket, not the sender).
+        """
         request_id = uuid.uuid4().hex
-        loop = asyncio.get_event_loop()
-        future: asyncio.Future[None] = loop.create_future()
-        self._pending_server_commands[request_id] = future
         await self.sio.emit("brain-server-command", {
             "id": request_id,
             "agent_name": agent_name,
             "command": command,
         })
+        if not wait:
+            return
+        loop = asyncio.get_event_loop()
+        future: asyncio.Future[None] = loop.create_future()
+        self._pending_server_commands[request_id] = future
         try:
             await asyncio.wait_for(future, timeout=timeout)
         except asyncio.TimeoutError:

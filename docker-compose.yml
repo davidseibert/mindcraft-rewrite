@@ -39,6 +39,7 @@ services:
       GENERATOR_SETTINGS: '{"layers":[{"block":"bedrock","height":1},{"block":"stone","height":4},{"block":"dirt","height":1},{"block":"grass_block","height":1}],"biome":"minecraft:plains"}'
       ONLINE_MODE: "false"
       OPS: "andy,jill,${EXTRA_OPS:-}"
+      OVERRIDE_OPS: "TRUE"
       MAX_PLAYERS: 10
       SPAWN_PROTECTION: 0
       VIEW_DISTANCE: 10
