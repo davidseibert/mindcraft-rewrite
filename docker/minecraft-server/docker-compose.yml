@@ -1,0 +1,23 @@
+services:
+  minecraft:
+    image: itzg/minecraft-server:java21
+    environment:
+      EULA: "TRUE"
+      TYPE: "PAPER"
+      VERSION: "1.21.4"
+      DIFFICULTY: "peaceful"
+      MODE: "survival"
+      LEVEL_TYPE: "flat"
+      ONLINE_MODE: "false"
+      OPS: "andy,jill,${EXTRA_OPS:-}"
+      MAX_PLAYERS: 10
+      SPAWN_PROTECTION: 0
+      VIEW_DISTANCE: 10
+      ENABLE_COMMAND_BLOCK: "true"
+      ALLOW_CHEATS: "true"
+    ports:
+      - "55916:25565"
+    volumes:
+      - mc-data:/data
+volumes:
+  mc-data:
