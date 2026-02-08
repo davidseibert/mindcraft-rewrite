@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "node",
+    "types": ["node"]
+  },
+  "exclude": ["node_modules", "python"]
+}

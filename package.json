@@ -33,8 +33,8 @@
         "yargs": "^17.7.2"
     },
     "overrides": {
-      "canvas": "^3.1.0",
-      "gl": "^8.1.6"
+        "canvas": "^3.1.0",
+        "gl": "^8.1.6"
     },
     "scripts": {
         "postinstall": "patch-package",
@@ -42,6 +42,7 @@
     },
     "devDependencies": {
         "@eslint/js": "^9.13.0",
+        "@types/node": "^25.2.2",
         "eslint": "^9.13.0",
         "eslint-plugin-no-floating-promise": "^2.0.0",
         "globals": "^15.11.0",

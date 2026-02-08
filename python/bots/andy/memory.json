@@ -3,11 +3,27 @@
   "turns": [
     {
       "role": "user",
-      "content": "wait, use newAction"
+      "content": "look at me"
     },
     {
       "role": "assistant",
-      "content": "\t"
+      "content": "\\t"
+    },
+    {
+      "role": "user",
+      "content": "look at the tree"
+    },
+    {
+      "role": "assistant",
+      "content": "[Called tool: lookAtPosition({\"x\":-14,\"y\":168,\"z\":-29})]"
+    },
+    {
+      "role": "system",
+      "content": "[Tool lookAtPosition returned: Looking at coordinate -14, 168, -29\nImage analysis: \"The view showcases a dense grouping of trees typical of a forest biome. Various trees display different shades of green foliage. The trunks are thick, indicating mature growth. The background appears bright blue, indicating clear skies. There are some visible floating leaves, suggesting partial leaf decay or gaps in the foliage. Overall, the terrain seems lush and vibrant, typical of a healthy forest environment.\nNo block in center view\"]"
+    },
+    {
+      "role": "assistant",
+      "content": "\\t"
     }
   ],
   "self_prompting_state": 0,
