@@ -6,6 +6,7 @@ code_records/
 scratch.js
 bots/**/action-code/**
 bots/**/
+bots/
 keys.json
 tmp/
 wandb/

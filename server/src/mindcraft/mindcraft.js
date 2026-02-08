@@ -2,13 +2,35 @@ import { createMindServer, registerAgent, numStateListeners } from './mindserver
 import { AgentProcess } from '../process/agent_process.js';
 import { getServer } from './mcserver.js';
 import open from 'open';
-import { readFileSync } from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
 import settings from '../../settings.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const settings_spec = JSON.parse(readFileSync(path.join(__dirname, 'public/settings_spec.json'), 'utf8'));
+const SETTINGS_DEFAULTS = {
+    minecraft_version: 'auto',
+    host: '127.0.0.1',
+    port: 55916,
+    auth: 'offline',
+    base_profile: 'survival',
+    load_memory: false,
+    init_message: 'Respond with hello world and your name',
+    only_chat_with: [],
+    speak: false,
+    allow_vision: false,
+    blocked_actions: ['!checkBlueprint', '!checkBlueprintLevel', '!getBlueprint', '!getBlueprintLevel'],
+    relevant_docs_count: 5,
+    max_messages: 15,
+    num_examples: 2,
+    max_commands: -1,
+    narrate_behavior: true,
+    log_all_prompts: false,
+    show_command_syntax: 'full',
+    chat_ingame: true,
+    chat_bot_messages: true,
+    render_bot_view: false,
+    allow_insecure_coding: false,
+    code_timeout_mins: -1,
+    task: null,
+    spawn_timeout: 30,
+};
 
 let mindserver;
 let connected = false;
@@ -44,10 +66,10 @@ export async function createAgent(agentSettings) {
     }
     agentSettings = JSON.parse(JSON.stringify(agentSettings));
 
-    // Fill missing fields: prefer runtime settings, fall back to settings_spec defaults
-    for (let key in settings_spec) {
-        if (!(key in agentSettings) && !settings_spec[key].required) {
-            agentSettings[key] = (key in settings) ? settings[key] : settings_spec[key].default;
+    // Fill missing fields: prefer runtime settings, fall back to defaults
+    for (let key in SETTINGS_DEFAULTS) {
+        if (!(key in agentSettings)) {
+            agentSettings[key] = (key in settings) ? settings[key] : SETTINGS_DEFAULTS[key];
         }
     }
 

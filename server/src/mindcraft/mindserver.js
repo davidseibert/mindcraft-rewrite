@@ -4,7 +4,6 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import * as mindcraft from './mindcraft.js';
-import { readFileSync } from 'fs';
 import { Rcon } from 'rcon-client';
 import settings from '../../settings.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -20,7 +19,33 @@ const agent_connections = {};
 const agent_listeners = [];
 const brain_connections = {}; // { agentName: { socket, mode } }
 
-const settings_spec = JSON.parse(readFileSync(path.join(__dirname, 'public/settings_spec.json'), 'utf8'));
+const SETTINGS_DEFAULTS = {
+    minecraft_version: 'auto',
+    host: '127.0.0.1',
+    port: 55916,
+    auth: 'offline',
+    base_profile: 'survival',
+    load_memory: false,
+    init_message: 'Respond with hello world and your name',
+    only_chat_with: [],
+    speak: false,
+    allow_vision: false,
+    blocked_actions: ['!checkBlueprint', '!checkBlueprintLevel', '!getBlueprint', '!getBlueprintLevel'],
+    relevant_docs_count: 5,
+    max_messages: 15,
+    num_examples: 2,
+    max_commands: -1,
+    narrate_behavior: true,
+    log_all_prompts: false,
+    show_command_syntax: 'full',
+    chat_ingame: true,
+    chat_bot_messages: true,
+    render_bot_view: false,
+    allow_insecure_coding: false,
+    code_timeout_mins: -1,
+    task: null,
+    spawn_timeout: 30,
+};
 
 // --- RCON client (lazy-connect) ---
 let rcon = null;
@@ -82,40 +107,36 @@ export function createMindServer(host_public = false, port = 8080) {
 
         socket.on('create-agent', async (settings, callback) => {
             console.log('API create agent...');
-            for (let key in settings_spec) {
+            if (!settings.profile?.name) {
+                console.error('Agent name is required in profile');
+                callback({ success: false, error: 'Agent name is required in profile' });
+                return;
+            }
+            // Fill missing fields with defaults
+            for (let key in SETTINGS_DEFAULTS) {
                 if (!(key in settings)) {
-                    if (settings_spec[key].required) {
-                        callback({ success: false, error: `Setting ${key} is required` });
-                        return;
-                    }
-                    else {
-                        settings[key] = settings_spec[key].default;
-                    }
+                    settings[key] = SETTINGS_DEFAULTS[key];
                 }
             }
+            // Strip unknown keys
+            const allowedKeys = new Set([...Object.keys(SETTINGS_DEFAULTS), 'profile']);
             for (let key in settings) {
-                if (!(key in settings_spec)) {
+                if (!allowedKeys.has(key)) {
                     delete settings[key];
                 }
             }
-            if (settings.profile?.name) {
-                if (settings.profile.name in agent_connections) {
-                    callback({ success: false, error: 'Agent already exists' });
-                    return;
-                }
-                let returned = await mindcraft.createAgent(settings);
-                callback({ success: returned.success, error: returned.error });
-                let name = settings.profile.name;
-                if (!returned.success && agent_connections[name]) {
-                    mindcraft.destroyAgent(name);
-                    delete agent_connections[name];
-                }
-                agentsStatusUpdate();
+            if (settings.profile.name in agent_connections) {
+                callback({ success: false, error: 'Agent already exists' });
+                return;
             }
-            else {
-                console.error('Agent name is required in profile');
-                callback({ success: false, error: 'Agent name is required in profile' });
+            let returned = await mindcraft.createAgent(settings);
+            callback({ success: returned.success, error: returned.error });
+            let name = settings.profile.name;
+            if (!returned.success && agent_connections[name]) {
+                mindcraft.destroyAgent(name);
+                delete agent_connections[name];
             }
+            agentsStatusUpdate();
         });
 
         socket.on('get-settings', (agentName, callback) => {
