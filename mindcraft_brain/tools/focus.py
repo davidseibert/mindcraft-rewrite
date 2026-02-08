@@ -31,7 +31,6 @@ CORE_COMMANDS: list[str] = [
     "nearbyBlocks",
     "entities",
     "craftable",
-    "help",
     # Movement
     "goToPlayer",
     "goToCoordinates",

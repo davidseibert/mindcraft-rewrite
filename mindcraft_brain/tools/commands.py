@@ -352,7 +352,6 @@ QUERIES: list[CommandDef] = [
         },
         category="craft",
     ),
-    CommandDef("help", "Lists all available commands and their descriptions.", False, category="core"),
 ]
 
 ALL_COMMANDS: list[CommandDef] = ACTIONS + QUERIES

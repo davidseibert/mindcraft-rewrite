@@ -1,6 +1,5 @@
 import * as world from '../library/world.js';
 import * as mc from '../../utils/mcdata.js';
-import { getCommandDocs } from './index.js';
 import { serverProxy } from '../mindserver_proxy.js';
 import { checkLevelBlueprint, checkBlueprint } from '../tasks/construction_tasks.js';
 
@@ -306,12 +305,5 @@ export const queryList = [
             
             
         },
-    },
-    {
-        name: '!help',
-        description: 'Lists all available commands and their descriptions.',
-        perform: async function (agent) {
-            return getCommandDocs(agent);
-        }
     },
 ];
