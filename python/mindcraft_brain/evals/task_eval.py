@@ -29,6 +29,7 @@ class AgentTaskData(BaseModel):
     goal: str
     initial_inventory: dict[str, Any] = {}
     blocked_actions: list[str] = []
+    setup_commands: list[str] = []
 
 
 class TaskInputs(BaseModel):
@@ -97,6 +98,7 @@ def _extract_agent_data(
     goal_raw = task_def.get("goal", "")
     blocked_raw = task_def.get("blocked_actions", {})
     inventory_raw = task_def.get("initial_inventory", {})
+    setup_commands: list[str] = task_def.get("setup_commands", [])
 
     agents: list[AgentTaskData] = []
     for i in range(agent_count):
@@ -130,6 +132,7 @@ def _extract_agent_data(
             goal=agent_goal,
             initial_inventory=agent_inventory,
             blocked_actions=agent_blocked,
+            setup_commands=setup_commands,
         ))
 
     return agents

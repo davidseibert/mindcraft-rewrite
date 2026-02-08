@@ -141,6 +141,9 @@
                 "iron_ingot": 2
             }
         },
+        "setup_commands": [
+            "/setblock 3 -57 3 crafting_table"
+        ],
         "target": "shears",
         "number_of_target": 1,
         "type": "techtree",
@@ -403,6 +406,9 @@
             "raw_copper": 1,
             "coal": 2
         },
+        "setup_commands": [
+            "/setblock 5 -57 0 crafting_table"
+        ],
         "target": "copper_ingot",
         "number_of_target": 1,
         "type": "techtree",

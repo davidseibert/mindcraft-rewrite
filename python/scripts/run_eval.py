@@ -32,6 +32,7 @@ from mindcraft_brain.evals.task_eval import (
     TaskOutput,
     load_task_dataset,
 )
+from mindcraft_brain.evals.world_setup import reset_world, setup_task
 
 logging.basicConfig(
     level=logging.INFO,
@@ -115,18 +116,17 @@ async def run_single_task(
         for agent_data in inputs.agents:
             await bridge.register_as_brain(agent_data.name, mode="agent")
 
-        # --- Inventory setup phase ---
+        # --- World reset + task setup phase ---
+        agent_names = [ad.name for ad in inputs.agents]
+        logger.info("Resetting world for agents: %s", agent_names)
+        await reset_world(bridge, agent_names)
+
         for agent_data in inputs.agents:
-            logger.info("Clearing inventory for %s", agent_data.name)
-            await bridge.send_server_command(
-                agent_data.name, f"/clear {agent_data.name}"
-            )
-            await asyncio.sleep(0.5)
-            for item, count in agent_data.initial_inventory.items():
-                await bridge.send_server_command(
-                    agent_data.name, f"/give {agent_data.name} {item} {count}"
-                )
-                await asyncio.sleep(0.1)
+            logger.info("Setting up task for %s", agent_data.name)
+            await setup_task(bridge, agent_data.name, {
+                "initial_inventory": agent_data.initial_inventory,
+                "setup_commands": agent_data.setup_commands,
+            })
 
         # --- Execution phase ---
         # Set up embedding service + skill library
