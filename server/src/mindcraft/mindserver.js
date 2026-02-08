@@ -33,6 +33,8 @@ async function sendRconCommand(command) {
             password: settings.rcon_password,
         });
     }
+    // RCON commands don't use a leading slash (that's a chat convention)
+    if (command.startsWith('/')) command = command.slice(1);
     return await rcon.send(command);
 }
 

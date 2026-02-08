@@ -60,13 +60,13 @@ export async function createAgent(agentSettings) {
 
     try {
         try {
-            const server = await getServer(agentSettings.host, agentSettings.port, agentSettings.minecraft_version);
+            const server = await getServer(settings.host, settings.port, settings.minecraft_version);
             agentSettings.host = server.host;
             agentSettings.port = server.port;
             agentSettings.minecraft_version = server.version;
         } catch (error) {
             console.warn(`Error getting server:`, error);
-            if (agentSettings.minecraft_version === "auto") {
+            if (settings.minecraft_version === "auto") {
                 agentSettings.minecraft_version = null;
             }
             console.warn(`Attempting to connect anyway...`);
