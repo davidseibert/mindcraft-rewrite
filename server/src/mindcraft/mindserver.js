@@ -5,6 +5,8 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import * as mindcraft from './mindcraft.js';
 import { readFileSync } from 'fs';
+import { Rcon } from 'rcon-client';
+import settings from '../../settings.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // Mindserver is:
@@ -17,9 +19,22 @@ let server;
 const agent_connections = {};
 const agent_listeners = [];
 const brain_connections = {}; // { agentName: { socket, mode } }
-const pending_command_senders = {}; // { requestId: senderSocket } — routes results back to caller
 
 const settings_spec = JSON.parse(readFileSync(path.join(__dirname, 'public/settings_spec.json'), 'utf8'));
+
+// --- RCON client (lazy-connect) ---
+let rcon = null;
+
+async function sendRconCommand(command) {
+    if (!rcon || !rcon.authenticated) {
+        rcon = await Rcon.connect({
+            host: settings.rcon_host,
+            port: settings.rcon_port,
+            password: settings.rcon_password,
+        });
+    }
+    return await rcon.send(command);
+}
 
 class AgentConnection {
     constructor(settings, viewer_port) {
@@ -122,17 +137,6 @@ export function createMindServer(host_public = false, port = 8080) {
                 agent_connections[agentName].in_game = true;
                 curAgentName = agentName;
                 agentsStatusUpdate();
-
-                // Set mod to creative mode after spawn
-                if (agentName === 'mod') {
-                    setTimeout(() => {
-                        socket.emit('brain-server-command', {
-                            id: 'mod-gamemode',
-                            agent_name: 'mod',
-                            command: '/gamemode creative mod',
-                        });
-                    }, 2000);
-                }
             }
             else {
                 console.warn(`Unregistered agent ${agentName} tried to login`);
@@ -156,15 +160,11 @@ export function createMindServer(host_public = false, port = 8080) {
                     console.log(`Brain disconnected for agent: ${agentName} (mode=${disconnectedMode})`);
                     delete brain_connections[agentName];
 
-                    // Python owns the lifecycle — auto-destroy the agent (except mod)
-                    if (agentName === 'mod') {
-                        console.log('Mod brain disconnected, keeping agent alive');
-                    } else {
-                        console.log(`Auto-destroying agent ${agentName} (Python brain disconnected)`);
-                        if (agent_connections[agentName]) {
-                            mindcraft.destroyAgent(agentName);
-                            delete agent_connections[agentName];
-                        }
+                    // Python owns the lifecycle — auto-destroy the agent
+                    console.log(`Auto-destroying agent ${agentName} (Python brain disconnected)`);
+                    if (agent_connections[agentName]) {
+                        mindcraft.destroyAgent(agentName);
+                        delete agent_connections[agentName];
                     }
                     agentsStatusUpdate();
                 }
@@ -190,7 +190,9 @@ export function createMindServer(host_public = false, port = 8080) {
 
         socket.on('restart-agent', (agentName) => {
             console.log(`Restarting agent: ${agentName}`);
-            agent_connections[agentName].socket.emit('restart-agent');
+            if (agent_connections[agentName]?.socket) {
+                agent_connections[agentName].socket.emit('restart-agent');
+            }
         });
 
         socket.on('stop-agent', (agentName) => {
@@ -369,58 +371,33 @@ export function createMindServer(host_public = false, port = 8080) {
             }
         });
 
-        // Brain → Agent: execute a raw server command (e.g. /give, /clear)
-        // pending_command_senders is defined at module scope so all sockets share it.
-
-        socket.on('brain-server-command', (data) => {
-            const { agent_name, id } = data;
-            console.log(`[cmd] brain-server-command id=${id} agent=${agent_name} cmd="${data.command}"`);
-            if (!agent_connections[agent_name]?.socket) {
-                console.log(`[cmd] SKIP: no socket for agent ${agent_name}`);
-                return;
+        // Brain → RCON: execute a raw server command (e.g. /give, /clear)
+        socket.on('brain-server-command', async (data) => {
+            const { id, command } = data;
+            console.log(`[rcon] brain-server-command id=${id} cmd="${command}"`);
+            try {
+                const result = await sendRconCommand(command);
+                console.log(`[rcon] result: ${result}`);
+            } catch (err) {
+                console.error(`[rcon] error: ${err.message}`);
             }
-            if (id) pending_command_senders[id] = socket;
-            agent_connections[agent_name].socket.emit('brain-server-command', data);
+            socket.emit('brain-server-command-result', { id });
         });
 
-        // Agent → Brain: server command result
-        socket.on('brain-server-command-result', (data) => {
-            const sender = pending_command_senders[data.id];
-            console.log(`[cmd] brain-server-command-result id=${data.id} agent=${data.agent_name} sender=${sender ? 'tracked' : 'NOT tracked'}`);
-            if (sender) {
-                sender.emit('brain-server-command-result', data);
-                delete pending_command_senders[data.id];
-            } else {
-                const brain = brain_connections[data.agent_name];
-                console.log(`[cmd] fallback to brain: ${brain ? 'found' : 'NOT found'}`);
-                if (brain) brain.socket.emit('brain-server-command-result', data);
+        // Brain → RCON: execute batch of server commands
+        socket.on('brain-server-commands', async (data) => {
+            const { id, commands } = data;
+            console.log(`[rcon] brain-server-commands id=${id} count=${commands?.length}`);
+            for (const command of commands) {
+                try {
+                    const result = await sendRconCommand(command);
+                    console.log(`[rcon] ${command} → ${result}`);
+                } catch (err) {
+                    console.error(`[rcon] ${command} error: ${err.message}`);
+                }
+                await new Promise(r => setTimeout(r, 50));
             }
-        });
-
-        // Brain → Agent: execute batch of server commands
-        socket.on('brain-server-commands', (data) => {
-            const { agent_name, id, commands } = data;
-            console.log(`[cmd] brain-server-commands id=${id} agent=${agent_name} count=${commands?.length}`);
-            if (!agent_connections[agent_name]?.socket) {
-                console.log(`[cmd] SKIP: no socket for agent ${agent_name}`);
-                return;
-            }
-            if (id) pending_command_senders[id] = socket;
-            agent_connections[agent_name].socket.emit('brain-server-commands', data);
-        });
-
-        // Agent → Brain: batch server commands result
-        socket.on('brain-server-commands-result', (data) => {
-            const sender = pending_command_senders[data.id];
-            console.log(`[cmd] brain-server-commands-result id=${data.id} agent=${data.agent_name} sender=${sender ? 'tracked' : 'NOT tracked'}`);
-            if (sender) {
-                sender.emit('brain-server-commands-result', data);
-                delete pending_command_senders[data.id];
-            } else {
-                const brain = brain_connections[data.agent_name];
-                console.log(`[cmd] fallback to brain: ${brain ? 'found' : 'NOT found'}`);
-                if (brain) brain.socket.emit('brain-server-commands-result', data);
-            }
+            socket.emit('brain-server-commands-result', { id });
         });
 
         // Phase 9: Agent → Brain: forward incoming bot-to-bot chat

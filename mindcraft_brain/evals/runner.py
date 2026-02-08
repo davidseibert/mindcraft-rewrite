@@ -81,14 +81,14 @@ async def run_single_task(
         # --- World reset + task setup phase ---
         agent_names = [ad.name for ad in inputs.agents]
         logger.info("Resetting world for agents: %s", agent_names)
-        await reset_world(bridge, agent_names, cmd_agent="mod")
+        await reset_world(bridge, agent_names)
 
         for agent_data in inputs.agents:
             logger.info("Setting up task for %s", agent_data.name)
             await setup_task(bridge, agent_data.name, {
                 "initial_inventory": agent_data.initial_inventory,
                 "setup_commands": agent_data.setup_commands,
-            }, cmd_agent="mod")
+            })
 
         # --- Execution phase ---
         embedding_svc = EmbeddingService()

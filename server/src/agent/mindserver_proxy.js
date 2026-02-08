@@ -101,23 +101,6 @@ class MindServerProxy {
             }
         });
 
-        // Brain asks JS to execute a raw server command (e.g. /give, /clear)
-        this.socket.on('brain-server-command', async (data) => {
-            const { id, agent_name, command } = data;
-            this.agent.bot.chat(command);
-            this.socket.emit('brain-server-command-result', { id, agent_name });
-        });
-
-        // Brain asks JS to execute multiple server commands in batch
-        this.socket.on('brain-server-commands', async (data) => {
-            const { id, agent_name, commands } = data;
-            for (const command of commands) {
-                this.agent.bot.chat(command);
-                await new Promise(r => setTimeout(r, 50));
-            }
-            this.socket.emit('brain-server-commands-result', { id, agent_name });
-        });
-
         // Brain asks JS to execute a command
         this.socket.on('brain-execute-command', async (data) => {
             try {

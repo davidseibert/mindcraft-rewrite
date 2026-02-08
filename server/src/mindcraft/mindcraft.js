@@ -32,29 +32,6 @@ export async function init(host_public=false, port=8080, auto_open_ui=true) {
             }
         }, 3000);
     }
-
-    // Auto-create mod bot (brainless JS agent for server commands)
-    setTimeout(async () => {
-        try {
-            const modProfile = {
-                name: "mod",
-                modes: {
-                    self_preservation: false, unstuck: false, cowardice: false,
-                    self_defense: false, hunting: false, item_collecting: false,
-                    torch_placing: false, elbow_room: false, idle_staring: false,
-                    cheat: false,
-                },
-            };
-            await createAgent({
-                profile: modProfile,
-                load_memory: false,
-                init_message: '',
-            });
-            console.log('Mod bot created automatically');
-        } catch (error) {
-            console.warn('Failed to auto-create mod bot:', error.message);
-        }
-    }, 1000);
 }
 
 export async function createAgent(agentSettings) {

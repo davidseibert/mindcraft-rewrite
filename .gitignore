@@ -28,3 +28,4 @@ __pycache__/
 .claude/
 histories/
 node_modules
+.claude

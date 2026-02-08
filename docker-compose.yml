@@ -4,11 +4,14 @@ services:
     environment:
       MINECRAFT_HOST: world
       MINECRAFT_PORT: 25565
+      RCON_HOST: world
+      RCON_PORT: 25575
+      RCON_PASSWORD: minecraft
     volumes:
       - ./bots:/app/bots
     ports:
       - "3000-3003:3000-3003" # see the view from the camera mounted on your bot head: http://localhost:3000/
-      - 8080 # Mindserver port
+      - "8080:8080" # Mindserver port (Python brain connects from host)
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
@@ -24,19 +27,21 @@ services:
       LEVEL_TYPE: "flat"
       GENERATOR_SETTINGS: '{"layers":[{"block":"bedrock","height":1},{"block":"stone","height":4},{"block":"dirt","height":1},{"block":"grass_block","height":1}],"biome":"minecraft:plains"}'
       ONLINE_MODE: "false"
-      OPS: "andy,jill,mod,${EXTRA_OPS:-}"
+      OPS: "andy,jill,${EXTRA_OPS:-}"
       OVERRIDE_OPS: "TRUE"
       MAX_PLAYERS: 10
       SPAWN_PROTECTION: 0
       VIEW_DISTANCE: 10
       ENABLE_COMMAND_BLOCK: "true"
       ALLOW_CHEATS: "true"
+      RCON_PASSWORD: "minecraft"
       GENERATE_STRUCTURES: "false"
       SPAWN_ANIMALS: "false"
       SPAWN_MONSTERS: "false"
       SPAWN_NPCS: "false"
     ports:
       - "55916:25565"
+      - "25575:25575"
     volumes:
       - world-data:/data
 

@@ -20,20 +20,14 @@ async def reset_world(
     bridge: MindcraftBridge,
     agent_names: list[str],
     *,
-    cmd_agent: str | None = None,
     wait: bool = True,
 ) -> None:
     """Reset world state between evaluation tasks.
 
     Args:
-        cmd_agent: Agent to route commands through.
-            Defaults to ``agent_names[0]``.  Pass ``"mod"`` to use the
-            persistent mod bot instead.
         wait: Set *False* when the caller is not the registered brain
             (e.g. the ``setup`` subcommand) so commands are fire-and-forget.
     """
-    cmd_agent = cmd_agent or agent_names[0]
-
     # Phase 1: fast commands (player state + time + entity cleanup)
     fast_cmds: list[str] = []
     for name in agent_names:
@@ -47,7 +41,7 @@ async def reset_world(
     fast_cmds.append("/kill @e[type=!player,distance=..200]")
 
     if fast_cmds:
-        await bridge.send_server_commands(cmd_agent, fast_cmds, wait=wait)
+        await bridge.send_server_commands(fast_cmds, wait=wait)
 
     # Phase 2: terrain fills — chunked into 25-wide strips to stay under
     # the server's 32768-block fill limit per command.
@@ -65,7 +59,7 @@ async def reset_world(
             y = y_top + 1
 
     await bridge.send_server_commands(
-        cmd_agent, fill_cmds, wait=wait, timeout=120.0,
+        fill_cmds, wait=wait, timeout=120.0,
     )
     await asyncio.sleep(1)  # let server finish processing
 
@@ -75,18 +69,12 @@ async def setup_task(
     agent_name: str,
     task: dict[str, Any],
     *,
-    cmd_agent: str | None = None,
     wait: bool = True,
 ) -> None:
     """Run setup commands for a specific task.
 
     Builds a single batch of commands and sends them in one round-trip.
-
-    Args:
-        cmd_agent: Agent to route commands through. Defaults to *agent_name*.
     """
-    cmd_agent = cmd_agent or agent_name
-
     cmds: list[str] = []
 
     for item, count in task.get("initial_inventory", {}).items():
@@ -96,4 +84,4 @@ async def setup_task(
         cmds.append(cmd)
 
     if cmds:
-        await bridge.send_server_commands(cmd_agent, cmds, wait=wait)
+        await bridge.send_server_commands(cmds, wait=wait)

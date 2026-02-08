@@ -18,6 +18,15 @@ if (process.env.INSECURE_CODING) {
 if (process.env.BLOCKED_ACTIONS) {
   settings.blocked_actions = JSON.parse(process.env.BLOCKED_ACTIONS);
 }
+if (process.env.RCON_HOST) {
+  settings.rcon_host = process.env.RCON_HOST;
+}
+if (process.env.RCON_PORT) {
+  settings.rcon_port = parseInt(process.env.RCON_PORT);
+}
+if (process.env.RCON_PASSWORD) {
+  settings.rcon_password = process.env.RCON_PASSWORD;
+}
 Mindcraft.init(true, settings.mindserver_port, settings.auto_open_ui);
 
 console.log("MindServer running, waiting for brain connections...");

@@ -2,7 +2,7 @@
 
 Usage:
     doppler run -- uv run python main.py brain --agent-name andy
-    doppler run -- uv run python main.py mod "/time set day"
+    doppler run -- uv run python main.py mod "/time set day"   # sends via RCON
     doppler run -- uv run python main.py setup
     doppler run -- uv run python main.py run --iterations 3
     doppler run -- uv run python main.py eval --task-path tasks/example_tasks.json
@@ -220,11 +220,11 @@ def mod(
     command: Annotated[str, typer.Argument(help="Server command to execute (e.g. '/give andy diamond 64')")],
     server: Annotated[str, typer.Option(help="MindServer URL")] = "http://localhost:8080",
 ) -> None:
-    """Send a server command through the mod bot."""
+    """Send a server command via RCON."""
     async def _mod() -> None:
         bridge = MindcraftBridge(server_url=server)
         await bridge.connect()
-        await bridge.send_server_commands("mod", [command], wait=False)
+        await bridge.send_server_commands([command], wait=False)
         await asyncio.sleep(0.5)
         await bridge.disconnect()
 
@@ -238,18 +238,16 @@ def mod(
 @app.command()
 def setup(
     server: Annotated[str, typer.Option(help="MindServer URL")] = "http://localhost:8080",
-    agent_name: Annotated[str, typer.Option(help="Bot to route commands through")] = "mod",
     task_file: Annotated[Optional[str], typer.Option(help="Task JSON file for setup commands")] = None,
 ) -> None:
-    """Reset world and run setup commands via the mod bot."""
+    """Reset world and run setup commands via RCON."""
     async def _setup() -> None:
         bridge = MindcraftBridge(server_url=server)
         try:
             await bridge.connect()
-            await bridge.wait_for_agent_in_game(agent_name)
 
-            logger.info("Resetting world via %s...", agent_name)
-            await reset_world(bridge, [], cmd_agent=agent_name, wait=False)
+            logger.info("Resetting world via RCON...")
+            await reset_world(bridge, [], wait=False)
 
             if task_file:
                 with open(task_file) as f:
@@ -257,7 +255,7 @@ def setup(
                 # Run setup for first task
                 task_id, task_def = next(iter(tasks.items()))
                 logger.info("Running setup for task: %s", task_id)
-                await setup_task(bridge, agent_name, task_def, wait=False)
+                await setup_task(bridge, "andy", task_def, wait=False)
 
             logger.info("Setup complete.")
         finally:
@@ -331,8 +329,8 @@ async def _run(
         for i in range(iterations):
             logger.info("=== Iteration %d/%d ===", i + 1, iterations)
 
-            await reset_world(bridge, [agent_name], cmd_agent="mod")
-            await setup_task(bridge, agent_name, task, cmd_agent="mod")
+            await reset_world(bridge, [agent_name])
+            await setup_task(bridge, agent_name, task)
 
             # Fresh agent each iteration (clean conversation history)
             mc_agent = MinecraftAgent(

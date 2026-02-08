@@ -289,20 +289,17 @@ class MindcraftBridge:
         })
 
     async def send_server_command(
-        self, agent_name: str, command: str, timeout: float = 10.0,
+        self, command: str, timeout: float = 10.0,
         wait: bool = True,
     ) -> None:
-        """Send a raw server command (e.g. /give, /clear) via bot.chat().
+        """Send a raw server command (e.g. /give, /clear) via RCON.
 
         When *wait* is False the command is fired and the method returns
-        immediately without waiting for a result callback.  Useful when
-        the caller is not the registered brain (results are routed to
-        the brain socket, not the sender).
+        immediately without waiting for a result callback.
         """
         request_id = uuid.uuid4().hex
         await self.sio.emit("brain-server-command", {
             "id": request_id,
-            "agent_name": agent_name,
             "command": command,
         })
         if not wait:
@@ -317,20 +314,19 @@ class MindcraftBridge:
             logger.warning("Server command timed out: %s", command)
 
     async def send_server_commands(
-        self, agent_name: str, commands: list[str], timeout: float = 30.0,
+        self, commands: list[str], timeout: float = 30.0,
         wait: bool = True,
     ) -> None:
         """Send a batch of server commands in a single round-trip.
 
-        The JS side executes them sequentially with a small delay between
-        each ``bot.chat()`` call, then sends one result back.
+        The JS side executes them sequentially via RCON with a small
+        delay between each, then sends one result back.
         """
         if not commands:
             return
         request_id = uuid.uuid4().hex
         await self.sio.emit("brain-server-commands", {
             "id": request_id,
-            "agent_name": agent_name,
             "commands": commands,
         })
         if not wait:
