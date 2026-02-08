@@ -2,6 +2,12 @@ import { createMindServer, registerAgent, numStateListeners } from './mindserver
 import { AgentProcess } from '../process/agent_process.js';
 import { getServer } from './mcserver.js';
 import open from 'open';
+import { readFileSync } from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const settings_spec = JSON.parse(readFileSync(path.join(__dirname, 'public/settings_spec.json'), 'utf8'));
 
 let mindserver;
 let connected = false;
@@ -25,41 +31,64 @@ export async function init(host_public=false, port=8080, auto_open_ui=true) {
             }
         }, 3000);
     }
+
+    // Auto-create mod bot (brainless JS agent for server commands)
+    setTimeout(async () => {
+        try {
+            const modProfile = JSON.parse(readFileSync('./profiles/mod.json', 'utf8'));
+            await createAgent({
+                profile: modProfile,
+                load_memory: false,
+                init_message: '',
+            });
+            console.log('Mod bot created automatically');
+        } catch (error) {
+            console.warn('Failed to auto-create mod bot:', error.message);
+        }
+    }, 1000);
 }
 
-export async function createAgent(settings) {
-    if (!settings.profile.name) {
+export async function createAgent(agentSettings) {
+    if (!agentSettings.profile.name) {
         console.error('Agent name is required in profile');
         return {
             success: false,
             error: 'Agent name is required in profile'
         };
     }
-    settings = JSON.parse(JSON.stringify(settings));
-    let agent_name = settings.profile.name;
+    agentSettings = JSON.parse(JSON.stringify(agentSettings));
+
+    // Fill missing fields from settings_spec defaults
+    for (let key in settings_spec) {
+        if (!(key in agentSettings) && !settings_spec[key].required) {
+            agentSettings[key] = settings_spec[key].default;
+        }
+    }
+
+    let agent_name = agentSettings.profile.name;
     const agentIndex = agent_count++;
     const viewer_port = 3000 + agentIndex;
-    registerAgent(settings, viewer_port);
-    let load_memory = settings.load_memory || false;
-    let init_message = settings.init_message || null;
+    registerAgent(agentSettings, viewer_port);
+    let load_memory = agentSettings.load_memory || false;
+    let init_message = agentSettings.init_message || null;
 
     try {
         try {
-            const server = await getServer(settings.host, settings.port, settings.minecraft_version);
-            settings.host = server.host;
-            settings.port = server.port;
-            settings.minecraft_version = server.version;
+            const server = await getServer(agentSettings.host, agentSettings.port, agentSettings.minecraft_version);
+            agentSettings.host = server.host;
+            agentSettings.port = server.port;
+            agentSettings.minecraft_version = server.version;
         } catch (error) {
             console.warn(`Error getting server:`, error);
-            if (settings.minecraft_version === "auto") {
-                settings.minecraft_version = null;
+            if (agentSettings.minecraft_version === "auto") {
+                agentSettings.minecraft_version = null;
             }
             console.warn(`Attempting to connect anyway...`);
         }
 
         const agentProcess = new AgentProcess(agent_name, mindserver_port);
         agentProcess.start(load_memory, init_message, agentIndex);
-        agent_processes[settings.profile.name] = agentProcess;
+        agent_processes[agentSettings.profile.name] = agentProcess;
     } catch (error) {
         console.error(`Error creating agent ${agent_name}:`, error);
         destroyAgent(agent_name);

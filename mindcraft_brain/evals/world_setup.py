@@ -24,7 +24,11 @@ async def _cmd(
 
 
 async def reset_world(
-    bridge: MindcraftBridge, agent_names: list[str], *, wait: bool = True,
+    bridge: MindcraftBridge,
+    agent_names: list[str],
+    *,
+    cmd_agent: str | None = None,
+    wait: bool = True,
 ) -> None:
     """Reset world state between evaluation tasks.
 
@@ -32,18 +36,21 @@ async def reset_world(
     then removes non-player entities and resets the terrain near spawn
     back to a flat surface.
 
-    Set *wait=False* when the caller is not the registered brain (e.g.
-    the ``setup`` subcommand) so commands are fire-and-forget.
+    Args:
+        cmd_agent: Agent to route shared world commands through.
+            Defaults to ``agent_names[0]``.  Pass ``"mod"`` to use the
+            persistent mod bot instead.
+        wait: Set *False* when the caller is not the registered brain
+            (e.g. the ``setup`` subcommand) so commands are fire-and-forget.
     """
-    # Use the first agent to send shared world commands
-    cmd_agent = agent_names[0]
+    cmd_agent = cmd_agent or agent_names[0]
 
     for name in agent_names:
-        await _cmd(bridge, name, f"/clear {name}", wait)
-        await _cmd(bridge, name, f"/tp {name} 0 -57 0", wait)
-        await _cmd(bridge, name, f"/effect clear {name}", wait)
-        await _cmd(bridge, name, f"/heal {name}", wait)
-        await _cmd(bridge, name, f"/feed {name}", wait)
+        await _cmd(bridge, cmd_agent, f"/clear {name}", wait)
+        await _cmd(bridge, cmd_agent, f"/tp {name} 0 -57 0", wait)
+        await _cmd(bridge, cmd_agent, f"/effect clear {name}", wait)
+        await _cmd(bridge, cmd_agent, f"/heal {name}", wait)
+        await _cmd(bridge, cmd_agent, f"/feed {name}", wait)
 
     # Lock time to morning, disable day/night cycle
     await _cmd(bridge, cmd_agent, "/gamerule doDaylightCycle false", wait)
@@ -66,19 +73,25 @@ async def setup_task(
     agent_name: str,
     task: dict[str, Any],
     *,
+    cmd_agent: str | None = None,
     wait: bool = True,
 ) -> None:
     """Run setup commands for a specific task.
 
     Gives the agent their initial inventory and executes any
     ``setup_commands`` defined in the task (placing blocks, etc.).
+
+    Args:
+        cmd_agent: Agent to route commands through. Defaults to *agent_name*.
     """
+    cmd_agent = cmd_agent or agent_name
+
     # Inventory
     for item, count in task.get("initial_inventory", {}).items():
-        await _cmd(bridge, agent_name, f"/give {agent_name} {item} {count}", wait)
+        await _cmd(bridge, cmd_agent, f"/give {agent_name} {item} {count}", wait)
         await asyncio.sleep(0.1)
 
     # World setup commands (resource piles, structures, etc.)
     for cmd in task.get("setup_commands", []):
-        await _cmd(bridge, agent_name, cmd, wait)
+        await _cmd(bridge, cmd_agent, cmd, wait)
         await asyncio.sleep(0.1)

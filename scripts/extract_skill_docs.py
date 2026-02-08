@@ -6,7 +6,7 @@ Replicates the JS ``docHelper()`` logic from ``src/agent/library/index.js``:
 - Summary = first 2 lines of the doc.
 
 Usage:
-    cd python && uv run python scripts/extract_skill_docs.py
+    uv run python scripts/extract_skill_docs.py
 """
 
 from __future__ import annotations
@@ -18,10 +18,10 @@ from pathlib import Path
 
 # Paths relative to this script's location
 SCRIPT_DIR = Path(__file__).resolve().parent
-PROJECT_ROOT = SCRIPT_DIR.parent.parent  # python/../..
+PROJECT_ROOT = SCRIPT_DIR.parent  # scripts/..
 SKILLS_JS = PROJECT_ROOT / "src" / "agent" / "library" / "skills.js"
 WORLD_JS = PROJECT_ROOT / "src" / "agent" / "library" / "world.js"
-OUTPUT_PATH = SCRIPT_DIR.parent / "mindcraft_brain" / "data" / "skill_docs.json"
+OUTPUT_PATH = PROJECT_ROOT / "mindcraft_brain" / "data" / "skill_docs.json"
 
 # Match: export (async )?function NAME(
 FUNC_PATTERN = re.compile(

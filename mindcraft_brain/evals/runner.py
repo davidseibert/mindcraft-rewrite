@@ -1,25 +1,15 @@
-"""Run Mindcraft task evals using pydantic_evals.
+"""Run a single Mindcraft eval task (single or multi-agent).
 
-Usage:
-    cd python && doppler run -- uv run python scripts/run_eval.py \
-        --task_path ../tasks/example_tasks.json \
-        --model openai:gpt-4.1-nano
-
-This requires a running MindServer + Minecraft server.
+Extracted from the run_eval script so it can be imported by both
+``main.py eval`` and standalone eval scripts.
 """
 
 from __future__ import annotations
 
-import argparse
 import asyncio
 import json
 import logging
 from typing import Any
-
-import logfire
-
-logfire.configure(send_to_logfire="if-token-present")
-logfire.instrument_pydantic_ai()
 
 from pydantic_evals import set_eval_attribute
 
@@ -27,44 +17,13 @@ from mindcraft_brain.agent.minecraft_agent import MinecraftAgent
 from mindcraft_brain.bridge.client import MindcraftBridge
 from mindcraft_brain.embeddings.service import EmbeddingService
 from mindcraft_brain.embeddings.skill_library import SkillLibrary
-from mindcraft_brain.evals.task_eval import (
-    TaskInputs,
-    TaskOutput,
-    load_task_dataset,
-)
+from mindcraft_brain.evals.task_eval import TaskInputs, TaskOutput
 from mindcraft_brain.evals.world_setup import reset_world, setup_task
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-)
-logger = logging.getLogger("run_eval")
+logger = logging.getLogger(__name__)
 
 
-def _load_profile(profile_path: str) -> dict[str, Any]:
-    """Load a base profile JSON file."""
-    with open(profile_path) as f:
-        return json.load(f)
-
-
-def _build_settings(
-    base_profile: dict[str, Any], agent_name: str, model_name: str | None = None,
-    allow_vision: bool = False,
-) -> dict[str, Any]:
-    """Build create-agent settings from a base profile, overriding name and optionally model."""
-    profile = dict(base_profile)
-    profile["name"] = agent_name
-    if model_name:
-        profile["model"] = model_name
-    settings: dict[str, Any] = {"profile": profile}
-    if allow_vision:
-        settings["allow_vision"] = True
-    return settings
-
-
-def _get_inventory_from_state(
-    bridge: MindcraftBridge, agent_name: str
-) -> dict[str, int]:
+def get_inventory(bridge: MindcraftBridge, agent_name: str) -> dict[str, int]:
     """Extract non-zero inventory counts from bridge agent state."""
     if agent_name not in bridge.agent_states:
         return {}
@@ -72,6 +31,12 @@ def _get_inventory_from_state(
     if not state.inventory or not state.inventory.counts:
         return {}
     return {name: count for name, count in state.inventory.counts.items() if count > 0}
+
+
+def load_profile(profile_path: str) -> dict[str, Any]:
+    """Load a base profile JSON file."""
+    with open(profile_path) as f:
+        return json.load(f)
 
 
 async def run_single_task(
@@ -85,9 +50,9 @@ async def run_single_task(
     set_eval_attribute("model", model)
     set_eval_attribute("agent_count", inputs.agent_count)
 
-    base_profile = _load_profile(profile_path)
+    base_profile = load_profile(profile_path)
     bridge = MindcraftBridge(server_url=server_url)
-    created_agents: list[str] = []  # Track agents we created (for cleanup)
+    created_agents: list[str] = []
 
     try:
         await bridge.connect()
@@ -95,7 +60,11 @@ async def run_single_task(
         # --- Agent creation phase ---
         for agent_data in inputs.agents:
             agent_name = agent_data.name
-            settings = _build_settings(base_profile, agent_name, allow_vision=allow_vision)
+            profile = dict(base_profile)
+            profile["name"] = agent_name
+            settings: dict[str, Any] = {"profile": profile}
+            if allow_vision:
+                settings["allow_vision"] = True
             try:
                 await bridge.create_agent(settings)
                 created_agents.append(agent_name)
@@ -129,11 +98,9 @@ async def run_single_task(
             })
 
         # --- Execution phase ---
-        # Set up embedding service + skill library
         embedding_svc = EmbeddingService()
         skill_library = SkillLibrary(embedding_service=embedding_svc)
 
-        # Init skill library (embeddings) in parallel with waiting for state
         await asyncio.gather(
             skill_library.init(),
             bridge.wait_for_state(),
@@ -154,7 +121,7 @@ async def run_single_task(
             minecraft_agents.append(agent)
             agents_by_name[agent_data.name] = agent
 
-        # Wire up bot-to-bot chat handler (routes to correct agent's ConversationManager)
+        # Wire up bot-to-bot chat handler
         async def bot_chat_handler(
             agent_name: str, sender: str, message: str, start: bool, end: bool
         ) -> None:
@@ -166,7 +133,7 @@ async def run_single_task(
 
         bridge.set_bot_chat_handler(bot_chat_handler)
 
-        # Build goals: if there's a conversation, prepend it to agent 0's goal
+        # Build goals
         goals: list[str] = []
         for i, agent_data in enumerate(inputs.agents):
             goal = agent_data.goal
@@ -194,7 +161,7 @@ async def run_single_task(
         combined_inventory: dict[str, int] = {}
         per_agent_inventory: dict[str, dict[str, int]] = {}
         for agent_data in inputs.agents:
-            inv = _get_inventory_from_state(bridge, agent_data.name)
+            inv = get_inventory(bridge, agent_data.name)
             per_agent_inventory[agent_data.name] = inv
             for item, count in inv.items():
                 combined_inventory[item] = combined_inventory.get(item, 0) + count
@@ -210,42 +177,9 @@ async def run_single_task(
         logger.exception("Task failed: %s", e)
         return TaskOutput(error=str(e))
     finally:
-        # Destroy only agents we created
         for agent_name in created_agents:
             try:
                 await bridge.destroy_agent(agent_name)
             except Exception:
                 logger.warning("Failed to destroy agent %s", agent_name, exc_info=True)
         await bridge.disconnect()
-
-
-async def main(task_path: str, model: str, profile_path: str, server_url: str) -> None:
-    dataset = load_task_dataset(task_path)
-    logger.info("Loaded %d tasks from %s", len(dataset.cases), task_path)
-
-    async def task(inputs: TaskInputs) -> TaskOutput:
-        return await run_single_task(inputs, model, profile_path, server_url)
-
-    report = await dataset.evaluate(
-        task=task,
-        name="mindcraft-eval",
-        max_concurrency=1,
-    )
-    report.print(include_output=True, include_expected_output=True)
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Run Mindcraft task evals")
-    parser.add_argument("--task_path", required=True, help="Path to task JSON file")
-    parser.add_argument("--model", default="gateway/openai:gpt-4.1-nano", help="PydanticAI model string")
-    parser.add_argument(
-        "--profile", default="andy.json",
-        help="Path to base profile JSON (default: andy.json in project root)",
-    )
-    parser.add_argument("--server", default="http://localhost:8080", help="MindServer URL")
-    args = parser.parse_args()
-
-    try:
-        asyncio.run(main(args.task_path, args.model, args.profile, args.server))
-    except KeyboardInterrupt:
-        logger.info("Eval stopped by user.")

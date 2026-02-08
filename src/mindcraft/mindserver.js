@@ -121,6 +121,17 @@ export function createMindServer(host_public = false, port = 8080) {
                 agent_connections[agentName].in_game = true;
                 curAgentName = agentName;
                 agentsStatusUpdate();
+
+                // Set mod to creative mode after spawn
+                if (agentName === 'mod') {
+                    setTimeout(() => {
+                        socket.emit('brain-server-command', {
+                            id: 'mod-gamemode',
+                            agent_name: 'mod',
+                            command: '/gamemode creative mod',
+                        });
+                    }, 2000);
+                }
             }
             else {
                 console.warn(`Unregistered agent ${agentName} tried to login`);
@@ -144,11 +155,15 @@ export function createMindServer(host_public = false, port = 8080) {
                     console.log(`Brain disconnected for agent: ${agentName} (mode=${disconnectedMode})`);
                     delete brain_connections[agentName];
 
-                    // Python owns the lifecycle — auto-destroy the agent
-                    console.log(`Auto-destroying agent ${agentName} (Python brain disconnected)`);
-                    if (agent_connections[agentName]) {
-                        mindcraft.destroyAgent(agentName);
-                        delete agent_connections[agentName];
+                    // Python owns the lifecycle — auto-destroy the agent (except mod)
+                    if (agentName === 'mod') {
+                        console.log('Mod brain disconnected, keeping agent alive');
+                    } else {
+                        console.log(`Auto-destroying agent ${agentName} (Python brain disconnected)`);
+                        if (agent_connections[agentName]) {
+                            mindcraft.destroyAgent(agentName);
+                            delete agent_connections[agentName];
+                        }
                     }
                     agentsStatusUpdate();
                 }

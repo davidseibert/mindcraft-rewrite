@@ -28,9 +28,9 @@ tasks/construction_tasks/train/**
 server_data*
 **/.DS_Store
 src/mindcraft-py/__pycache__/
-python/.venv/
-python/__pycache__/
-python/**/__pycache__/
-python/*.egg-info/
+.venv/
+__pycache__/
+**/__pycache__/
+*.egg-info/
 .claude/
 histories/
