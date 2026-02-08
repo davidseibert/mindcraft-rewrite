@@ -777,7 +777,7 @@ class MinecraftAgent:
             goal=self.goal,
         )
 
-    async def _execute_command(self, command_name: str, formatted_text: str) -> str | None:
+    async def _execute_command(self, command_name: str, args: dict[str, Any]) -> str | None:
         """Send a command to JS via bridge, await result.
 
         Uses ``_command_lock`` to serialize execution — Minecraft can only
@@ -802,7 +802,7 @@ class MinecraftAgent:
                     "id": request_id,
                     "agent_name": self.agent_name,
                     "command": command_name,
-                    "full_response": formatted_text,
+                    "args": args,
                     "source": "system",
                 },
             )

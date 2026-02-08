@@ -9,55 +9,7 @@ from mindcraft_brain.tools.tool_builder import (
     build_json_schema,
     build_tools,
     filter_commands,
-    format_command_text,
 )
-
-
-# --- format_command_text ---
-
-
-def test_format_no_params():
-    result = format_command_text("stop", {}, [])
-    assert result == "!stop"
-
-
-def test_format_string_param():
-    result = format_command_text("goToPlayer", {"player_name": "steve", "closeness": 3.0}, ["player_name", "closeness"])
-    assert result == '!goToPlayer("steve", 3.0)'
-
-
-def test_format_bool_param():
-    result = format_command_text("setMode", {"mode_name": "hunting", "on": True}, ["mode_name", "on"])
-    assert result == '!setMode("hunting", true)'
-
-
-def test_format_bool_false():
-    result = format_command_text("setMode", {"mode_name": "hunting", "on": False}, ["mode_name", "on"])
-    assert result == '!setMode("hunting", false)'
-
-
-def test_format_int_param():
-    result = format_command_text("stay", {"type": 60}, ["type"])
-    assert result == "!stay(60)"
-
-
-def test_format_missing_optional_param():
-    result = format_command_text("getCraftingPlan", {"targetItem": "iron_sword"}, ["targetItem", "quantity"])
-    assert result == '!getCraftingPlan("iron_sword")'
-
-
-def test_format_string_with_quotes():
-    result = format_command_text("newAction", {"prompt": 'say "hello"'}, ["prompt"])
-    assert result == '!newAction("say \\"hello\\"")'
-
-
-def test_format_multiple_float_params():
-    result = format_command_text(
-        "goToCoordinates",
-        {"x": 100.5, "y": 64.0, "z": -200.3, "closeness": 2.0},
-        ["x", "y", "z", "closeness"],
-    )
-    assert result == "!goToCoordinates(100.5, 64.0, -200.3, 2.0)"
 
 
 # --- build_json_schema ---
@@ -146,7 +98,7 @@ def test_filter_nonexistent():
 
 @pytest.mark.asyncio
 async def test_build_tools_creates_correct_count():
-    async def mock_execute(name: str, text: str) -> str | None:
+    async def mock_execute(name: str, args: dict) -> str | None:
         return f"executed {name}"
 
     tools = build_tools(ALL_COMMANDS, mock_execute)
@@ -155,7 +107,7 @@ async def test_build_tools_creates_correct_count():
 
 @pytest.mark.asyncio
 async def test_build_tools_names():
-    async def mock_execute(name: str, text: str) -> str | None:
+    async def mock_execute(name: str, args: dict) -> str | None:
         return None
 
     tools = build_tools(ALL_COMMANDS, mock_execute)
@@ -166,11 +118,11 @@ async def test_build_tools_names():
 
 @pytest.mark.asyncio
 async def test_tool_calls_execute():
-    """Verify that calling a tool invokes the execute callback."""
-    called_with: list[tuple[str, str]] = []
+    """Verify that calling a tool invokes the execute callback with structured args."""
+    called_with: list[tuple[str, dict]] = []
 
-    async def mock_execute(name: str, text: str) -> str | None:
-        called_with.append((name, text))
+    async def mock_execute(name: str, args: dict) -> str | None:
+        called_with.append((name, args))
         return "done"
 
     cmds = [CommandDef("testCmd", "A test", True, {"arg": ParamDef("str", "An arg")})]
@@ -181,15 +133,37 @@ async def test_tool_calls_execute():
     result = await tools[0].function(arg="hello")
     assert result == "done"
     assert len(called_with) == 1
-    assert called_with[0] == ("testCmd", '!testCmd("hello")')
+    assert called_with[0] == ("testCmd", {"arg": "hello"})
 
 
 @pytest.mark.asyncio
 async def test_tool_returns_default_on_none():
-    async def mock_execute(name: str, text: str) -> str | None:
+    async def mock_execute(name: str, args: dict) -> str | None:
         return None
 
     cmds = [CommandDef("testCmd", "A test", True)]
     tools = build_tools(cmds, mock_execute)
     result = await tools[0].function()
     assert result == "Command executed."
+
+
+@pytest.mark.asyncio
+async def test_tool_fills_defaults_for_optional_params():
+    """Verify that optional params with defaults are filled in when LLM omits them."""
+    called_with: list[tuple[str, dict]] = []
+
+    async def mock_execute(name: str, args: dict) -> str | None:
+        called_with.append((name, args))
+        return "done"
+
+    cmds = [CommandDef(
+        "getCraftingPlan", "Get a crafting plan", False,
+        {
+            "targetItem": ParamDef("str", "Target item"),
+            "quantity": ParamDef("int", "Quantity", optional=True, default=1),
+        },
+    )]
+    tools = build_tools(cmds, mock_execute)
+    result = await tools[0].function(targetItem="iron_sword")
+    assert result == "done"
+    assert called_with[0] == ("getCraftingPlan", {"targetItem": "iron_sword", "quantity": 1})

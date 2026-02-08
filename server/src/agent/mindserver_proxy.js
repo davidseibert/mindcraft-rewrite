@@ -1,9 +1,8 @@
 import { io } from 'socket.io-client';
 import { randomUUID } from 'crypto';
 import { setSettings } from './settings.js';
-import settings from './settings.js';
 import { getFullState } from './library/full_state.js';
-import { containsCommand, executeCommand } from './commands/index.js';
+import { getCommand } from './commands/index.js';
 
 // agent's individual connection to the mindserver
 // always connect to localhost
@@ -104,30 +103,21 @@ class MindServerProxy {
         // Brain asks JS to execute a command
         this.socket.on('brain-execute-command', async (data) => {
             try {
-                const { id, agent_name, command, full_response, source } = data;
+                const { id, agent_name, command: commandName, args, source } = data;
 
-                // Format and display the chat message based on show_command_syntax setting
-                const command_name = containsCommand(full_response);
-                if (command_name) {
-                    if (settings.show_command_syntax === "full") {
-                        this.agent.routeResponse(source, full_response);
-                    } else if (settings.show_command_syntax === "shortened") {
-                        let pre_message = full_response.substring(0, full_response.indexOf(command_name)).trim();
-                        let chat_message = `*used ${command_name.substring(1)}*`;
-                        if (pre_message.length > 0)
-                            chat_message = `${pre_message}  ${chat_message}`;
-                        this.agent.routeResponse(source, chat_message);
-                    } else {
-                        let pre_message = full_response.substring(0, full_response.indexOf(command_name)).trim();
-                        if (pre_message.length > 0)
-                            this.agent.routeResponse(source, pre_message);
-                    }
+                // Display in chat
+                this.agent.routeResponse(source, `*used ${commandName}*`);
+
+                // Look up command and call perform with positional args
+                const command = getCommand('!' + commandName);
+                if (!command) {
+                    throw new Error(`Unknown command: ${commandName}`);
                 }
+                const paramNames = Object.keys(command.params || {});
+                const positionalArgs = paramNames.map(p => args[p]);
+                const execute_res = await command.perform(this.agent, ...positionalArgs);
 
-                // Execute the command
-                let execute_res = await executeCommand(this.agent, full_response);
-                console.log('Brain executed:', command_name, 'and got:', execute_res);
-
+                console.log('Brain executed:', commandName, 'and got:', execute_res);
                 this.socket.emit('brain-execute-command-result', {
                     id,
                     agent_name,

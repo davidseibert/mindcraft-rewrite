@@ -274,7 +274,7 @@ async def test_execute_command_sends_to_bridge(mock_bridge):
 
     mock_bridge.sio.emit = fake_emit
 
-    result = await agent._execute_command("placeHere", '!placeHere("stone")')
+    result = await agent._execute_command("placeHere", {"type": "stone"})
     assert result == "Block placed."
 
 

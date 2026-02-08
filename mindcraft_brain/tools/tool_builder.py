@@ -1,13 +1,11 @@
 """Convert CommandDef → PydanticAI Tool.
 
 Each command becomes a native PydanticAI tool that, when called by the LLM,
-formats the command text (e.g. ``!goToPlayer("steve", 3.0)``) and sends it
-to JS for execution via a provided callback.
+sends structured args to JS for execution via a provided callback.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Any, Callable, Coroutine
 
@@ -17,7 +15,7 @@ from mindcraft_brain.tools.commands import CommandDef, ParamDef
 
 logger = logging.getLogger(__name__)
 
-ExecuteFn = Callable[[str, str], Coroutine[Any, Any, str | None]]
+ExecuteFn = Callable[[str, dict[str, Any]], Coroutine[Any, Any, str | None]]
 
 # Mapping from our type strings to JSON Schema types
 _TYPE_MAP: dict[str, str] = {
@@ -53,44 +51,6 @@ def build_json_schema(cmd: CommandDef) -> dict[str, Any]:
     return schema
 
 
-def format_command_text(
-    name: str,
-    kwargs: dict[str, Any],
-    param_order: list[str],
-    param_defs: dict[str, ParamDef] | None = None,
-) -> str:
-    """Reconstruct ``!goToPlayer("steve", 3.0)`` from name + kwargs.
-
-    Args:
-        name: Command name without ``!`` prefix (e.g. ``"goToPlayer"``).
-        kwargs: Parameter values keyed by name.
-        param_order: Ordered list of parameter names matching the JS definition.
-        param_defs: Optional param definitions, used to fill defaults for
-            optional params the LLM omitted.
-
-    Returns:
-        Formatted command string like ``!goToPlayer("steve", 3.0)``.
-    """
-    args: list[str] = []
-    for param_name in param_order:
-        if param_name in kwargs:
-            value = kwargs[param_name]
-        elif param_defs and param_name in param_defs and param_defs[param_name].default is not None:
-            value = param_defs[param_name].default
-        else:
-            continue
-        if isinstance(value, str):
-            args.append(json.dumps(value))  # adds quotes + escaping
-        elif isinstance(value, bool):
-            args.append("true" if value else "false")
-        else:
-            args.append(str(value))
-
-    if args:
-        return f"!{name}({', '.join(args)})"
-    return f"!{name}"
-
-
 def filter_commands(
     commands: list[CommandDef], blocked: list[str] | None = None
 ) -> list[CommandDef]:
@@ -105,14 +65,16 @@ def _make_tool_fn(
     cmd: CommandDef, execute_fn: ExecuteFn
 ) -> Callable[..., Coroutine[Any, Any, str]]:
     """Create the async function that PydanticAI will call for this tool."""
-    param_order = list(cmd.params.keys())
     cmd_name = cmd.name
     cmd_params = cmd.params
 
     async def tool_fn(**kwargs: Any) -> str:
-        formatted = format_command_text(cmd_name, kwargs, param_order, cmd_params)
-        logger.info("Executing tool %s → %s", cmd_name, formatted)
-        result = await execute_fn(cmd_name, formatted)
+        # Fill in defaults for optional params the LLM omitted
+        for param_name, param_def in cmd_params.items():
+            if param_name not in kwargs and param_def.default is not None:
+                kwargs[param_name] = param_def.default
+        logger.info("Executing tool %s(%s)", cmd_name, kwargs)
+        result = await execute_fn(cmd_name, kwargs)
         return result or "Command executed."
 
     tool_fn.__name__ = cmd_name
