@@ -28,10 +28,14 @@ async def reset_world(bridge: MindcraftBridge, agent_names: list[str]) -> None:
 
     for name in agent_names:
         await bridge.send_server_command(name, f"/clear {name}")
-        await bridge.send_server_command(name, f"/tp {name} 0 -60 0")
+        await bridge.send_server_command(name, f"/tp {name} 0 -57 0")
         await bridge.send_server_command(name, f"/effect clear {name}")
         await bridge.send_server_command(name, f"/heal {name}")
         await bridge.send_server_command(name, f"/feed {name}")
+
+    # Lock time to morning, disable day/night cycle
+    await bridge.send_server_command(cmd_agent, "/gamerule doDaylightCycle false")
+    await bridge.send_server_command(cmd_agent, "/time set day")
 
     # Kill non-player entities near spawn (items, mobs, dropped blocks)
     await bridge.send_server_command(

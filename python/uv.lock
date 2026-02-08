@@ -1513,6 +1513,7 @@ dependencies = [
     { name = "pydantic-ai" },
     { name = "pydantic-evals" },
     { name = "python-socketio", extra = ["asyncio-client"] },
+    { name = "typer" },
 ]
 
 [package.dev-dependencies]
@@ -1530,6 +1531,7 @@ requires-dist = [
     { name = "pydantic-ai", specifier = ">=0.1" },
     { name = "pydantic-evals", specifier = ">=0.1" },
     { name = "python-socketio", extras = ["asyncio-client"], specifier = ">=5.10" },
+    { name = "typer", specifier = ">=0.21.1" },
 ]
 
 [package.metadata.requires-dev]

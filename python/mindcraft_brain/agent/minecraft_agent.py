@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from pydantic_ai import Agent, Tool
 from pydantic_ai.messages import ModelResponse
+from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
 
 from mindcraft_brain.history.conversation import ConversationHistory
@@ -87,6 +88,7 @@ class MinecraftAgent:
         relevant_docs_count: int = 5,
         use_executor: bool = False,
         allow_vision: bool = False,
+        model_settings: ModelSettings | None = None,
     ) -> None:
         self.bridge = bridge
         self.agent_name = agent_name
@@ -135,7 +137,7 @@ class MinecraftAgent:
                 self._focused_tools[focus_name] = self._focused_tools[focus_name] + vision_tools
 
         # Create the persistent PydanticAI agent (tools swapped per-run via override)
-        self.agent = Agent(model)
+        self.agent = Agent(model, model_settings=model_settings)
 
         # Conversation history with summarization and persistence
         self.conversation = ConversationHistory(agent_name, model, bots_dir)
