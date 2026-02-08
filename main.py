@@ -16,10 +16,14 @@ import logging
 from typing import Annotated, Any, Optional
 
 import logfire
+import mlflow
 import typer
 
 logfire.configure(send_to_logfire="if-token-present")
 logfire.instrument_pydantic_ai()
+
+mlflow.set_tracking_uri("http://localhost:5000")
+mlflow.pydantic_ai.autolog()
 
 from pydantic_ai import Embedder
 from pydantic_ai.settings import ModelSettings
