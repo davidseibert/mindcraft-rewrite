@@ -69,6 +69,8 @@ async def _brain(
         "profile": profile,
         "init_message": "",
         "load_memory": False,
+        "allow_insecure_coding": allow_insecure_coding,
+        "code_timeout_mins": code_timeout,
     }
     if allow_vision:
         create_settings["allow_vision"] = True
@@ -310,6 +312,7 @@ async def _run(
         settings: dict[str, Any] = {
             "profile": {"name": agent_name, "model": model},
             "allow_vision": allow_vision,
+            "allow_insecure_coding": allow_insecure_coding,
         }
         try:
             await bridge.create_agent(settings)
