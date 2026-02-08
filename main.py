@@ -1,7 +1,7 @@
 """Unified CLI for Mindcraft Python brain.
 
 Usage:
-    doppler run -- uv run python main.py brain --profile profiles/andy.json
+    doppler run -- uv run python main.py brain --agent-name andy
     doppler run -- uv run python main.py mod "/time set day"
     doppler run -- uv run python main.py setup
     doppler run -- uv run python main.py run --iterations 3
@@ -43,7 +43,6 @@ app = typer.Typer(add_completion=False)
 # ---------------------------------------------------------------------------
 
 async def _brain(
-    profile_path: str | None,
     model: str,
     model_settings: ModelSettings | None,
     server_url: str,
@@ -60,36 +59,22 @@ async def _brain(
 ) -> None:
     """Create a bot, register as brain, and run until Ctrl+C."""
     bridge = MindcraftBridge(server_url=server_url)
-
-    # Load profile JSON and derive agent name
-    if profile_path:
-        with open(profile_path) as f:
-            profile = json.load(f)
-        agent_name = profile["name"]
-        logger.info("Loaded profile from %s (agent=%s)", profile_path, agent_name)
-    else:
-        profile = None
-        logger.info(
-            "No --profile specified, expecting agent '%s' to already exist",
-            agent_name,
-        )
+    profile = {"name": agent_name}
 
     logger.info("Connecting to MindServer at %s ...", server_url)
     await bridge.connect()
 
-    # If we have a profile, create the agent (Python owns lifecycle)
-    if profile:
-        logger.info("Creating agent %s via MindServer...", agent_name)
-        create_settings: dict[str, Any] = {
-            "profile": profile,
-            "init_message": "",
-            "load_memory": False,
-        }
-        if allow_vision:
-            create_settings["allow_vision"] = True
-        await bridge.create_agent(create_settings)
-        logger.info("Waiting for agent %s to be in game...", agent_name)
-        await bridge.wait_for_agent_in_game(agent_name)
+    logger.info("Creating agent %s via MindServer...", agent_name)
+    create_settings: dict[str, Any] = {
+        "profile": profile,
+        "init_message": "",
+        "load_memory": False,
+    }
+    if allow_vision:
+        create_settings["allow_vision"] = True
+    await bridge.create_agent(create_settings)
+    logger.info("Waiting for agent %s to be in game...", agent_name)
+    await bridge.wait_for_agent_in_game(agent_name)
 
     logger.info("Registering as brain for agent: %s", agent_name)
     await bridge.register_as_brain(agent_name, mode="agent")
@@ -167,21 +152,17 @@ async def _brain(
         pass
     finally:
         logger.info("Shutting down brain...")
-        if profile:
-            try:
-                await bridge.destroy_agent(agent_name)
-            except Exception:
-                logger.warning(
-                    "Failed to destroy agent %s", agent_name, exc_info=True
-                )
+        try:
+            await bridge.destroy_agent(agent_name)
+        except Exception:
+            logger.warning(
+                "Failed to destroy agent %s", agent_name, exc_info=True
+            )
         await bridge.disconnect()
 
 
 @app.command()
 def brain(
-    profile: Annotated[str, typer.Option(
-        help="Path to profile JSON (creates/destroys agent automatically)",
-    )] = "andy.json",
     model: Annotated[str, typer.Option(help="PydanticAI model string")] = "gateway/openai:gpt-4.1-nano",
     temperature: Annotated[Optional[float], typer.Option(help="Model temperature")] = None,
     max_tokens: Annotated[Optional[int], typer.Option(help="Max tokens per response")] = None,
@@ -211,7 +192,6 @@ def brain(
     try:
         asyncio.run(
             _brain(
-                profile_path=profile,
                 model=model,
                 model_settings=model_settings,
                 server_url=server,
@@ -466,7 +446,7 @@ def run(
 def eval_cmd(
     task_path: Annotated[str, typer.Option(help="Path to task JSON file")],
     model: Annotated[str, typer.Option(help="PydanticAI model string")] = "gateway/openai:gpt-4.1-nano",
-    profile: Annotated[str, typer.Option(help="Path to base profile JSON")] = "andy.json",
+    agent_name: Annotated[str, typer.Option(help="Base agent name")] = "andy",
     server: Annotated[str, typer.Option(help="MindServer URL")] = "http://localhost:8080",
     allow_vision: Annotated[bool, typer.Option(help="Enable vision tools")] = False,
 ) -> None:
@@ -480,7 +460,7 @@ def eval_cmd(
 
         async def task(inputs: TaskInputs) -> TaskOutput:
             return await run_single_task(
-                inputs, model, profile, server, allow_vision=allow_vision,
+                inputs, model, agent_name, server, allow_vision=allow_vision,
             )
 
         report = await dataset.evaluate(

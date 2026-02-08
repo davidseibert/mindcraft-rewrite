@@ -3,6 +3,9 @@ import * as Mindcraft from "./src/mindcraft/mindcraft.js";
 import settings from "./settings.js";
 
 // these environment variables override certain settings
+if (process.env.MINECRAFT_HOST) {
+  settings.host = process.env.MINECRAFT_HOST;
+}
 if (process.env.MINECRAFT_PORT) {
   settings.port = process.env.MINECRAFT_PORT;
 }

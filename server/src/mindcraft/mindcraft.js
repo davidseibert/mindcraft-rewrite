@@ -5,6 +5,7 @@ import open from 'open';
 import { readFileSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import settings from '../../settings.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const settings_spec = JSON.parse(readFileSync(path.join(__dirname, 'public/settings_spec.json'), 'utf8'));
@@ -35,7 +36,15 @@ export async function init(host_public=false, port=8080, auto_open_ui=true) {
     // Auto-create mod bot (brainless JS agent for server commands)
     setTimeout(async () => {
         try {
-            const modProfile = JSON.parse(readFileSync('./profiles/mod.json', 'utf8'));
+            const modProfile = {
+                name: "mod",
+                modes: {
+                    self_preservation: false, unstuck: false, cowardice: false,
+                    self_defense: false, hunting: false, item_collecting: false,
+                    torch_placing: false, elbow_room: false, idle_staring: false,
+                    cheat: false,
+                },
+            };
             await createAgent({
                 profile: modProfile,
                 load_memory: false,
@@ -58,10 +67,10 @@ export async function createAgent(agentSettings) {
     }
     agentSettings = JSON.parse(JSON.stringify(agentSettings));
 
-    // Fill missing fields from settings_spec defaults
+    // Fill missing fields: prefer runtime settings, fall back to settings_spec defaults
     for (let key in settings_spec) {
         if (!(key in agentSettings) && !settings_spec[key].required) {
-            agentSettings[key] = settings_spec[key].default;
+            agentSettings[key] = (key in settings) ? settings[key] : settings_spec[key].default;
         }
     }
 

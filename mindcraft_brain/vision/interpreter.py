@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Ported from ``profiles/defaults/_default.json`` ``image_analysis`` field.
+# Ported from the original JS ``image_analysis`` prompt template.
 VISION_ANALYSIS_TEMPLATE = (
     "You are a Minecraft bot named $NAME that has been given a screenshot of "
     "your current view. Analyze and summarize the view; describe terrain, "

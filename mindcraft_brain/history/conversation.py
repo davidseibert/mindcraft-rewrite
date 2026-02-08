@@ -31,7 +31,7 @@ DEFAULT_MAX_MESSAGES = 20
 SUMMARY_CHUNK_SIZE = 5
 MEMORY_MAX_CHARS = 500
 
-# Matches the ``saving_memory`` prompt in profiles/defaults/_default.json.
+# Matches the original JS ``saving_memory`` prompt template.
 SAVING_MEMORY_PROMPT = (
     "You are a minecraft bot named $NAME that has been talking and playing "
     "minecraft by using commands. Update your memory by summarizing the "

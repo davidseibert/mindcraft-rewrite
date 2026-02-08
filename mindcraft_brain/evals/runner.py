@@ -7,7 +7,6 @@ Extracted from the run_eval script so it can be imported by both
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from typing import Any
 
@@ -33,16 +32,10 @@ def get_inventory(bridge: MindcraftBridge, agent_name: str) -> dict[str, int]:
     return {name: count for name, count in state.inventory.counts.items() if count > 0}
 
 
-def load_profile(profile_path: str) -> dict[str, Any]:
-    """Load a base profile JSON file."""
-    with open(profile_path) as f:
-        return json.load(f)
-
-
 async def run_single_task(
     inputs: TaskInputs,
     model: str,
-    profile_path: str,
+    agent_name: str,
     server_url: str,
     allow_vision: bool = False,
 ) -> TaskOutput:
@@ -50,7 +43,7 @@ async def run_single_task(
     set_eval_attribute("model", model)
     set_eval_attribute("agent_count", inputs.agent_count)
 
-    base_profile = load_profile(profile_path)
+    base_profile: dict[str, Any] = {"name": agent_name}
     bridge = MindcraftBridge(server_url=server_url)
     created_agents: list[str] = []
 
