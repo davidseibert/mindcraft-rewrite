@@ -161,9 +161,11 @@ async def _brain(
         await bridge.disconnect()
 
 
+DEFAULT_MODEL = "gateway/openai:gpt-4o-mini"
+
 @app.command()
 def brain(
-    model: Annotated[str, typer.Option(help="PydanticAI model string")] = "gateway/openai:gpt-4.1-nano",
+    model: Annotated[str, typer.Option(help="PydanticAI model string")] = DEFAULT_MODEL,
     temperature: Annotated[Optional[float], typer.Option(help="Model temperature")] = None,
     max_tokens: Annotated[Optional[int], typer.Option(help="Max tokens per response")] = None,
     top_p: Annotated[Optional[float], typer.Option(help="Top-p (nucleus sampling)")] = None,
@@ -393,7 +395,7 @@ async def _run(
 
 @app.command()
 def run(
-    model: Annotated[str, typer.Option(help="PydanticAI model string")] = "gateway/openai:gpt-4.1-nano",
+    model: Annotated[str, typer.Option(help="PydanticAI model string")] = DEFAULT_MODEL,
     iterations: Annotated[int, typer.Option(help="Number of times to run the task")] = 1,
     temperature: Annotated[Optional[float], typer.Option(help="Model temperature")] = None,
     max_tokens: Annotated[Optional[int], typer.Option(help="Max tokens per response")] = None,
@@ -449,7 +451,7 @@ def run(
 @app.command(name="eval")
 def eval_cmd(
     task_path: Annotated[str, typer.Option(help="Path to task JSON file")],
-    model: Annotated[str, typer.Option(help="PydanticAI model string")] = "gateway/openai:gpt-4.1-nano",
+    model: Annotated[str, typer.Option(help="PydanticAI model string")] = DEFAULT_MODEL,
     agent_name: Annotated[str, typer.Option(help="Base agent name")] = "andy",
     server: Annotated[str, typer.Option(help="MindServer URL")] = "http://localhost:8080",
     allow_vision: Annotated[bool, typer.Option(help="Enable vision tools")] = False,

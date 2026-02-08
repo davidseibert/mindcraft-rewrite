@@ -401,7 +401,7 @@ Create a unified Python config:
 ```yaml
 # profiles/andy.yaml
 name: andy
-model: gateway/openai:gpt-4.1-nano
+model: gateway/openai:gpt-4o-mini
 focus: gather
 allow_coding: true
 allow_vision: false
