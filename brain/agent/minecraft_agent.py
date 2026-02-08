@@ -14,7 +14,6 @@ from urllib.parse import quote
 from uuid import uuid4
 
 import logfire
-import mlflow
 from pydantic_ai import Agent, ModelRetry, Tool
 from pydantic_ai.messages import ModelResponse
 from pydantic_ai.settings import ModelSettings
@@ -298,8 +297,7 @@ class MinecraftAgent:
 
         Returns True if the agent used at least one command.
         """
-        with logfire.span("run_task {goal}", goal=goal, timeout=timeout), \
-             mlflow.start_span(name=f"run_task: {goal}") as _mlflow_span:
+        with logfire.span("run_task {goal}", goal=goal, timeout=timeout):
             if self.executor is not None:
                 planned = await self._try_planned_execution(goal, timeout)
                 if planned is not None:
@@ -417,8 +415,7 @@ class MinecraftAgent:
         no_command_count = 0
 
         try:
-            with logfire.span("flat_run_task {goal}", goal=goal, timeout=timeout), \
-                 mlflow.start_span(name=f"flat_run_task: {goal}") as _mlflow_span:
+            with logfire.span("flat_run_task {goal}", goal=goal, timeout=timeout):
                 while self._self_prompt_active:
                     remaining = self._deadline - asyncio.get_event_loop().time()
                     if remaining <= 0:
@@ -527,8 +524,7 @@ class MinecraftAgent:
         """Internal self-prompting loop."""
         no_command_count = 0
         try:
-            with logfire.span("self_prompt_loop {goal}", goal=self.goal), \
-                 mlflow.start_span(name=f"self_prompt_loop: {self.goal}") as _mlflow_span:
+            with logfire.span("self_prompt_loop {goal}", goal=self.goal):
                 while self._self_prompt_active and self.goal:
                     prompt = (
                         f"You are self-prompting with the goal: '{self.goal}'. "
