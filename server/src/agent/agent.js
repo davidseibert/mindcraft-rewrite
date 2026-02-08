@@ -6,7 +6,6 @@ import { initBot } from '../utils/mcdata.js';
 import { containsCommand, commandExists, executeCommand, blacklistCommands } from './commands/index.js';
 import { ActionManager } from './action_manager.js';
 import { MemoryBank } from './memory_bank.js';
-import { SelfPrompter } from './self_prompter.js';
 import { addBrowserViewer } from './vision/browser_viewer.js';
 import { serverProxy, sendOutputToServer } from './mindserver_proxy.js';
 import settings from './settings.js';
@@ -35,7 +34,8 @@ export class Agent {
 
         this.coder = new Coder(this);
         this.memory_bank = new MemoryBank();
-        this.self_prompter = new SelfPrompter(this);
+        this._selfPromptActive = false;
+        this._selfPromptPrompt = '';
 
         let taskStart = Date.now();
         this.task = new Task(this, settings.task, taskStart);
@@ -206,8 +206,9 @@ export class Agent {
 
     shutUp() {
         this.shut_up = true;
-        if (this.self_prompter.isActive()) {
-            this.self_prompter.stop(false);
+        if (this._selfPromptActive) {
+            this._selfPromptActive = false;
+            serverProxy.sendBrainSelfPromptStop(this.name);
         }
     }
 
@@ -378,7 +379,6 @@ export class Agent {
 
     async update(delta) {
         await this.bot.modes.update();
-        this.self_prompter.update(delta);
         await this.checkTaskDone();
     }
 

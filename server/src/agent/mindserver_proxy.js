@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto';
 import { setSettings } from './settings.js';
 import settings from './settings.js';
 import { getFullState } from './library/full_state.js';
-import { containsCommand, executeCommand, isAction } from './commands/index.js';
+import { containsCommand, executeCommand } from './commands/index.js';
 
 // agent's individual connection to the mindserver
 // always connect to localhost
@@ -85,9 +85,9 @@ class MindServerProxy {
             this._brainMode = data.connected ? (data.mode || 'prompt') : null;
             console.log(`Brain status: ${data.connected ? 'connected' : 'disconnected'} (mode=${this._brainMode})`);
             // If brain just connected in agentic/agent mode and self-prompter is active, forward to Python
-            if (data.connected && (this._brainMode === 'agentic' || this._brainMode === 'agent') && this.agent?.self_prompter?.isActive()) {
+            if (data.connected && (this._brainMode === 'agentic' || this._brainMode === 'agent') && this.agent?._selfPromptActive) {
                 console.log('Forwarding active self-prompter to Python brain');
-                this.sendBrainSelfPromptStart(this.agent.name, this.agent.self_prompter.prompt);
+                this.sendBrainSelfPromptStart(this.agent.name, this.agent._selfPromptPrompt);
             }
         });
 
@@ -127,10 +127,6 @@ class MindServerProxy {
                 // Execute the command
                 let execute_res = await executeCommand(this.agent, full_response);
                 console.log('Brain executed:', command_name, 'and got:', execute_res);
-
-                // Handle self-prompter interaction
-                const self_prompt = source === 'system' || source === agent_name;
-                this.agent.self_prompter.handleUserPromptedCmd(self_prompt, isAction(command_name));
 
                 this.socket.emit('brain-execute-command-result', {
                     id,

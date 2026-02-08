@@ -59,7 +59,7 @@ export const actionsList = [
             agent.actions.cancelResume();
             agent.bot.emit('idle');
             let msg = 'Agent stopped.';
-            if (agent.self_prompter.isActive())
+            if (agent._selfPromptActive)
                 msg += ' Self-prompting still active.';
             return msg;
         }
@@ -367,14 +367,18 @@ export const actionsList = [
             'selfPrompt': { type: 'string', description: 'The goal prompt.' },
         },
         perform: async function (agent, prompt) {
-            agent.self_prompter.start(prompt);
+            agent._selfPromptActive = true;
+            agent._selfPromptPrompt = prompt;
+            serverProxy.sendBrainSelfPromptStart(agent.name, prompt);
         }
     },
     {
         name: '!endGoal',
         description: 'Call when you have accomplished your goal. It will stop self-prompting and the current action. ',
         perform: async function (agent) {
-            agent.self_prompter.stop();
+            agent._selfPromptActive = false;
+            await agent.actions.stop();
+            serverProxy.sendBrainSelfPromptStop(agent.name);
             return 'Self-prompting stopped.';
         }
     },
