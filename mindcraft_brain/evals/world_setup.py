@@ -16,13 +16,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-async def _cmd(
-    bridge: MindcraftBridge, agent_name: str, command: str, wait: bool,
-) -> None:
-    """Send a server command, optionally waiting for the result."""
-    await bridge.send_server_command(agent_name, command, wait=wait)
-
-
 async def reset_world(
     bridge: MindcraftBridge,
     agent_names: list[str],
@@ -32,12 +25,8 @@ async def reset_world(
 ) -> None:
     """Reset world state between evaluation tasks.
 
-    Clears each agent's inventory, effects, health, hunger, and position,
-    then removes non-player entities and resets the terrain near spawn
-    back to a flat surface.
-
     Args:
-        cmd_agent: Agent to route shared world commands through.
+        cmd_agent: Agent to route commands through.
             Defaults to ``agent_names[0]``.  Pass ``"mod"`` to use the
             persistent mod bot instead.
         wait: Set *False* when the caller is not the registered brain
@@ -45,27 +34,40 @@ async def reset_world(
     """
     cmd_agent = cmd_agent or agent_names[0]
 
+    # Phase 1: fast commands (player state + time + entity cleanup)
+    fast_cmds: list[str] = []
     for name in agent_names:
-        await _cmd(bridge, cmd_agent, f"/clear {name}", wait)
-        await _cmd(bridge, cmd_agent, f"/tp {name} 0 -57 0", wait)
-        await _cmd(bridge, cmd_agent, f"/effect clear {name}", wait)
-        await _cmd(bridge, cmd_agent, f"/heal {name}", wait)
-        await _cmd(bridge, cmd_agent, f"/feed {name}", wait)
+        fast_cmds.append(f"/clear {name}")
+        fast_cmds.append(f"/tp {name} 0 -57 0")
+        fast_cmds.append(f"/effect clear {name}")
+        fast_cmds.append(f"/heal {name}")
+        fast_cmds.append(f"/feed {name}")
+    fast_cmds.append("/gamerule doDaylightCycle false")
+    fast_cmds.append("/time set day")
+    fast_cmds.append("/kill @e[type=!player,distance=..200]")
 
-    # Lock time to morning, disable day/night cycle
-    await _cmd(bridge, cmd_agent, "/gamerule doDaylightCycle false", wait)
-    await _cmd(bridge, cmd_agent, "/time set day", wait)
+    if fast_cmds:
+        await bridge.send_server_commands(cmd_agent, fast_cmds, wait=wait)
 
-    # Kill non-player entities near spawn (items, mobs, dropped blocks)
-    await _cmd(bridge, cmd_agent, "/kill @e[type=!player,distance=..200]", wait)
+    # Phase 2: terrain fills — chunked into 25-wide strips to stay under
+    # the server's 32768-block fill limit per command.
+    fill_cmds: list[str] = []
+    for x_start in range(-50, 51, 25):
+        x_end = min(x_start + 24, 50)
+        fill_cmds.append(f"/fill {x_start} -60 -50 {x_end} -60 50 stone")
+        fill_cmds.append(f"/fill {x_start} -59 -50 {x_end} -59 50 dirt")
+        fill_cmds.append(f"/fill {x_start} -58 -50 {x_end} -58 50 grass_block")
+        # Air from y=-57 to y=20 in 10-layer chunks
+        y = -57
+        while y <= 20:
+            y_top = min(y + 9, 20)
+            fill_cmds.append(f"/fill {x_start} {y} -50 {x_end} {y_top} 50 air")
+            y = y_top + 1
 
-    # Clear a 100x100 area back to flat (stone base + dirt + grass top + air above)
-    await _cmd(bridge, cmd_agent, "/fill -50 -60 -50 50 -60 50 stone", wait)
-    await _cmd(bridge, cmd_agent, "/fill -50 -59 -50 50 -59 50 dirt", wait)
-    await _cmd(bridge, cmd_agent, "/fill -50 -58 -50 50 -58 50 grass_block", wait)
-    await _cmd(bridge, cmd_agent, "/fill -50 -57 -50 50 20 50 air", wait)
-
-    await asyncio.sleep(1)  # let server process
+    await bridge.send_server_commands(
+        cmd_agent, fill_cmds, wait=wait, timeout=120.0,
+    )
+    await asyncio.sleep(1)  # let server finish processing
 
 
 async def setup_task(
@@ -78,20 +80,20 @@ async def setup_task(
 ) -> None:
     """Run setup commands for a specific task.
 
-    Gives the agent their initial inventory and executes any
-    ``setup_commands`` defined in the task (placing blocks, etc.).
+    Builds a single batch of commands and sends them in one round-trip.
 
     Args:
         cmd_agent: Agent to route commands through. Defaults to *agent_name*.
     """
     cmd_agent = cmd_agent or agent_name
 
-    # Inventory
-    for item, count in task.get("initial_inventory", {}).items():
-        await _cmd(bridge, cmd_agent, f"/give {agent_name} {item} {count}", wait)
-        await asyncio.sleep(0.1)
+    cmds: list[str] = []
 
-    # World setup commands (resource piles, structures, etc.)
+    for item, count in task.get("initial_inventory", {}).items():
+        cmds.append(f"/give {agent_name} {item} {count}")
+
     for cmd in task.get("setup_commands", []):
-        await _cmd(bridge, cmd_agent, cmd, wait)
-        await asyncio.sleep(0.1)
+        cmds.append(cmd)
+
+    if cmds:
+        await bridge.send_server_commands(cmd_agent, cmds, wait=wait)

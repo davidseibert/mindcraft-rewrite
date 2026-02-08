@@ -244,7 +244,7 @@ def mod(
     async def _mod() -> None:
         bridge = MindcraftBridge(server_url=server)
         await bridge.connect()
-        await bridge.send_server_command("mod", command, wait=False)
+        await bridge.send_server_commands("mod", [command], wait=False)
         await asyncio.sleep(0.5)
         await bridge.disconnect()
 
@@ -351,8 +351,8 @@ async def _run(
         for i in range(iterations):
             logger.info("=== Iteration %d/%d ===", i + 1, iterations)
 
-            await reset_world(bridge, [agent_name])
-            await setup_task(bridge, agent_name, task)
+            await reset_world(bridge, [agent_name], cmd_agent="mod")
+            await setup_task(bridge, agent_name, task, cmd_agent="mod")
 
             # Fresh agent each iteration (clean conversation history)
             mc_agent = MinecraftAgent(

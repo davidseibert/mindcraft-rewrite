@@ -139,6 +139,16 @@ class MindcraftBridge:
             else:
                 logger.warning("Received brain-server-command-result for unknown id: %s", request_id)
 
+        # Batch server commands result
+        @self.sio.on("brain-server-commands-result")
+        async def on_brain_server_commands_result(data: dict[str, Any]):
+            request_id = data.get("id")
+            future = self._pending_server_commands.pop(request_id, None)
+            if future and not future.done():
+                future.set_result(None)
+            else:
+                logger.warning("Received brain-server-commands-result for unknown id: %s", request_id)
+
         # Phase 7a: JS returns code execution result
         @self.sio.on("brain-execute-code-result")
         async def on_brain_execute_code_result(data: dict[str, Any]):
@@ -305,6 +315,34 @@ class MindcraftBridge:
         except asyncio.TimeoutError:
             self._pending_server_commands.pop(request_id, None)
             logger.warning("Server command timed out: %s", command)
+
+    async def send_server_commands(
+        self, agent_name: str, commands: list[str], timeout: float = 30.0,
+        wait: bool = True,
+    ) -> None:
+        """Send a batch of server commands in a single round-trip.
+
+        The JS side executes them sequentially with a small delay between
+        each ``bot.chat()`` call, then sends one result back.
+        """
+        if not commands:
+            return
+        request_id = uuid.uuid4().hex
+        await self.sio.emit("brain-server-commands", {
+            "id": request_id,
+            "agent_name": agent_name,
+            "commands": commands,
+        })
+        if not wait:
+            return
+        loop = asyncio.get_event_loop()
+        future: asyncio.Future[None] = loop.create_future()
+        self._pending_server_commands[request_id] = future
+        try:
+            await asyncio.wait_for(future, timeout=timeout)
+        except asyncio.TimeoutError:
+            self._pending_server_commands.pop(request_id, None)
+            logger.warning("Batch server commands timed out (%d commands)", len(commands))
 
     async def execute_code(
         self, agent_name: str, code: str, timeout: float = 300.0
