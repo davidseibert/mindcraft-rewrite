@@ -43,20 +43,13 @@ async def reset_world(
     if fast_cmds:
         await bridge.send_server_commands(fast_cmds, wait=wait)
 
-    # Phase 2: terrain fills — chunked into 25-wide strips to stay under
-    # the server's 32768-block fill limit per command.
-    fill_cmds: list[str] = []
-    for x_start in range(-50, 51, 25):
-        x_end = min(x_start + 24, 50)
-        fill_cmds.append(f"/fill {x_start} -60 -50 {x_end} -60 50 stone")
-        fill_cmds.append(f"/fill {x_start} -59 -50 {x_end} -59 50 dirt")
-        fill_cmds.append(f"/fill {x_start} -58 -50 {x_end} -58 50 grass_block")
-        # Air from y=-57 to y=20 in 10-layer chunks
-        y = -57
-        while y <= 20:
-            y_top = min(y + 9, 20)
-            fill_cmds.append(f"/fill {x_start} {y} -50 {x_end} {y_top} 50 air")
-            y = y_top + 1
+    # Phase 2: terrain fills — 3 surface layers + 1 air clear.
+    fill_cmds: list[str] = [
+        "/fill -50 -60 -50 50 -60 50 stone",
+        "/fill -50 -59 -50 50 -59 50 dirt",
+        "/fill -50 -58 -50 50 -58 50 grass_block",
+        "/fill -50 -57 -50 50 20 50 air",
+    ]
 
     await bridge.send_server_commands(
         fill_cmds, wait=wait, timeout=120.0,
