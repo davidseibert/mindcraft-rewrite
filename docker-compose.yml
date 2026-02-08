@@ -9,6 +9,15 @@ services:
       RCON_PASSWORD: minecraft
     volumes:
       - ./bots:/app/bots
+      - /proc:/host_proc:ro
+      - /sys:/host_sys:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
     ports:
       - "3000-3003:3000-3003" # see the view from the camera mounted on your bot head: http://localhost:3000/
       - "8080:8080" # Mindserver port (Python brain connects from host)
@@ -63,7 +72,7 @@ services:
       - |
         ollama serve &
         until ollama list >/dev/null 2>&1; do sleep 0.5; done
-        ollama pull qwen3:4b
+        ollama pull qwen2.5:7b
         ollama pull embeddinggemma
         wait
 

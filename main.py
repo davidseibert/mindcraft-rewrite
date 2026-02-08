@@ -21,12 +21,11 @@ import typer
 logfire.configure(send_to_logfire="if-token-present")
 logfire.instrument_pydantic_ai()
 
+from pydantic_ai import Embedder
 from pydantic_ai.settings import ModelSettings
 
 from mindcraft_brain.agent.minecraft_agent import MinecraftAgent
 from mindcraft_brain.bridge.client import MindcraftBridge
-from pydantic_ai import Embedder
-
 from mindcraft_brain.embeddings.skill_library import SkillLibrary
 from mindcraft_brain.evals.world_setup import reset_world, setup_task
 from mindcraft_brain.models.protocol import BrainHandleMessage
@@ -38,6 +37,23 @@ logging.basicConfig(
 logger = logging.getLogger("main")
 
 app = typer.Typer(add_completion=False)
+
+
+def _build_model_settings(
+    temperature: float | None = None,
+    max_tokens: int | None = None,
+    top_p: float | None = None,
+) -> ModelSettings | None:
+    """Build ModelSettings from CLI options."""
+    kwargs: dict[str, Any] = {}
+    if temperature is not None:
+        kwargs["temperature"] = temperature
+    if max_tokens is not None:
+        kwargs["max_tokens"] = max_tokens
+    if top_p is not None:
+        kwargs["top_p"] = top_p
+    return ModelSettings(**kwargs) if kwargs else None
+
 
 # ---------------------------------------------------------------------------
 # brain — interactive bot
@@ -164,7 +180,7 @@ async def _brain(
         await bridge.disconnect()
 
 
-DEFAULT_MODEL = "ollama:qwen3:4b"
+DEFAULT_MODEL = "ollama:qwen2.5:7b"
 
 @app.command()
 def brain(
@@ -185,14 +201,7 @@ def brain(
     allow_vision: Annotated[bool, typer.Option(help="Enable vision tools")] = False,
 ) -> None:
     """Create a bot and run the brain interactively (Ctrl+C to stop)."""
-    ms_kwargs: dict[str, Any] = {}
-    if temperature is not None:
-        ms_kwargs["temperature"] = temperature
-    if max_tokens is not None:
-        ms_kwargs["max_tokens"] = max_tokens
-    if top_p is not None:
-        ms_kwargs["top_p"] = top_p
-    model_settings = ModelSettings(**ms_kwargs) if ms_kwargs else None
+    model_settings = _build_model_settings(temperature, max_tokens, top_p)
 
     try:
         asyncio.run(
@@ -414,14 +423,7 @@ def run(
     embedding_model: Annotated[str, typer.Option(help="Embedding model for skill library")] = "ollama:embeddinggemma",
 ) -> None:
     """Reset world, set up task, and run the agent N times."""
-    ms_kwargs: dict[str, Any] = {}
-    if temperature is not None:
-        ms_kwargs["temperature"] = temperature
-    if max_tokens is not None:
-        ms_kwargs["max_tokens"] = max_tokens
-    if top_p is not None:
-        ms_kwargs["top_p"] = top_p
-    model_settings = ModelSettings(**ms_kwargs) if ms_kwargs else None
+    model_settings = _build_model_settings(temperature, max_tokens, top_p)
 
     task = dict(BASELINE_TASK)
     task["timeout"] = timeout

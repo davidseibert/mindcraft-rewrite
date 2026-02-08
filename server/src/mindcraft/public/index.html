@@ -306,6 +306,104 @@
             border-top: 1px solid #3a3a3a;
         }
         .footer-left { color: #cccccc; font-style: italic; }
+
+        /* System Resources panel */
+        #system-resources {
+            background: #2d2d2d;
+            padding: 14px 20px;
+            border-radius: 8px;
+            margin-bottom: 12px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+        }
+        #system-resources h2 {
+            margin: 0 0 10px 0;
+            font-size: 1em;
+            color: #aaa;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+        .sys-section { margin-bottom: 10px; }
+        .sys-section:last-child { margin-bottom: 0; }
+        .sys-section-title {
+            font-size: 0.85em;
+            color: #999;
+            margin-bottom: 4px;
+        }
+        .progress-bar-wrap {
+            background: #1a1a1a;
+            border-radius: 4px;
+            height: 18px;
+            overflow: hidden;
+            position: relative;
+        }
+        .progress-bar-fill {
+            height: 100%;
+            border-radius: 4px;
+            transition: width 0.4s ease;
+        }
+        .progress-bar-label {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.75em;
+            color: #e0e0e0;
+            text-shadow: 0 0 3px rgba(0,0,0,0.8);
+            pointer-events: none;
+        }
+        .cpu-cores-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
+            gap: 3px;
+            margin-top: 4px;
+        }
+        .core-bar-wrap {
+            background: #1a1a1a;
+            border-radius: 3px;
+            height: 12px;
+            overflow: hidden;
+            position: relative;
+        }
+        .core-bar-fill {
+            height: 100%;
+            border-radius: 3px;
+            transition: width 0.4s ease;
+        }
+        .core-bar-label {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.6em;
+            color: #ccc;
+            pointer-events: none;
+        }
+        .gpu-card {
+            background: #363636;
+            padding: 8px 10px;
+            border-radius: 4px;
+            margin-bottom: 6px;
+        }
+        .gpu-card:last-child { margin-bottom: 0; }
+        .gpu-name {
+            font-size: 0.8em;
+            color: #bbb;
+            margin-bottom: 4px;
+        }
+        .gpu-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr auto;
+            gap: 8px;
+            align-items: center;
+        }
+        .gpu-temp {
+            font-size: 0.85em;
+            color: #ccc;
+            text-align: right;
+            white-space: nowrap;
+        }
     </style>
 </head>
 <body>
@@ -315,6 +413,12 @@
             <span id="msStatus" class="status-badge offline">mindserver offline</span>
         </div>
         <div class="title-spacer"></div>
+    </div>
+    <div id="system-resources" style="display:none;">
+        <h2>System Resources</h2>
+        <div id="sys-cpu" class="sys-section"></div>
+        <div id="sys-mem" class="sys-section"></div>
+        <div id="sys-gpu" class="sys-section"></div>
     </div>
     <div id="agents"></div>
 
@@ -599,6 +703,84 @@
                     }
                 }
             });
+        });
+
+        // --- System resource monitor ---
+        function usageColor(pct) {
+            if (pct < 50) return '#4CAF50';
+            if (pct < 80) return '#FFC107';
+            return '#f44336';
+        }
+
+        function renderBar(pct, label) {
+            return `<div class="progress-bar-wrap">
+                <div class="progress-bar-fill" style="width:${pct}%;background:${usageColor(pct)};"></div>
+                <div class="progress-bar-label">${label}</div>
+            </div>`;
+        }
+
+        socket.on('system-stats', (stats) => {
+            const panel = document.getElementById('system-resources');
+            if (!stats || (!stats.cpu && !stats.memory)) {
+                panel.style.display = 'none';
+                return;
+            }
+            panel.style.display = '';
+
+            // CPU
+            const cpuDiv = document.getElementById('sys-cpu');
+            if (stats.cpu) {
+                const agg = stats.cpu.aggregate;
+                let html = `<div class="sys-section-title">CPU ${agg}%</div>`;
+                html += renderBar(agg, `${agg}%`);
+                if (stats.cpu.cores && stats.cpu.cores.length > 1) {
+                    html += `<div class="cpu-cores-grid">`;
+                    stats.cpu.cores.forEach((pct, i) => {
+                        html += `<div class="core-bar-wrap">
+                            <div class="core-bar-fill" style="width:${pct}%;background:${usageColor(pct)};"></div>
+                            <div class="core-bar-label">${i}</div>
+                        </div>`;
+                    });
+                    html += `</div>`;
+                }
+                cpuDiv.innerHTML = html;
+            } else {
+                cpuDiv.innerHTML = '';
+            }
+
+            // Memory
+            const memDiv = document.getElementById('sys-mem');
+            if (stats.memory) {
+                const m = stats.memory;
+                memDiv.innerHTML = `<div class="sys-section-title">Memory</div>`
+                    + renderBar(m.percent, `${m.used_gb} / ${m.total_gb} GB (${m.percent}%)`);
+            } else {
+                memDiv.innerHTML = '';
+            }
+
+            // GPU
+            const gpuDiv = document.getElementById('sys-gpu');
+            if (stats.gpu && stats.gpu.length > 0) {
+                let html = `<div class="sys-section-title">GPU</div>`;
+                stats.gpu.forEach(g => {
+                    const vramPct = g.memory_total_mb > 0
+                        ? Math.round((g.memory_used_mb / g.memory_total_mb) * 100)
+                        : 0;
+                    html += `<div class="gpu-card">
+                        <div class="gpu-name">${g.name}</div>
+                        <div class="gpu-row">
+                            <div>${renderBar(g.utilization, `Util ${g.utilization}%`)}</div>
+                            <div>${renderBar(vramPct, `VRAM ${g.memory_used_mb}/${g.memory_total_mb} MB`)}</div>
+                            <div class="gpu-temp">${g.temperature}°C</div>
+                        </div>
+                    </div>`;
+                });
+                gpuDiv.innerHTML = html;
+                gpuDiv.style.display = '';
+            } else {
+                gpuDiv.innerHTML = '';
+                gpuDiv.style.display = 'none';
+            }
         });
 
         function fetchAgentSettings(name) {

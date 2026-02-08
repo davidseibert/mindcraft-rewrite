@@ -19,7 +19,12 @@
       "WebFetch(domain:cdn.openai.com)",
       "WebFetch(domain:arxiv.org)",
       "Bash(nvidia-smi:*)",
-      "WebFetch(domain:ollama.com)"
+      "WebFetch(domain:ollama.com)",
+      "Bash(curl:*)",
+      "Bash(ollama pull:*)",
+      "Bash(ollama --version:*)",
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:langfuse.com)"
     ]
   }
 }

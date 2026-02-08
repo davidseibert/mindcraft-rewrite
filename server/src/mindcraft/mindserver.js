@@ -2,11 +2,115 @@ import { Server } from 'socket.io';
 import express from 'express';
 import http from 'http';
 import path from 'path';
+import fs from 'fs';
+import { execSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import * as mindcraft from './mindcraft.js';
 import { Rcon } from 'rcon-client';
 import settings from '../../settings.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+// --- System stats collection ---
+const HOST_PROC = process.env.HOST_PROC || '/proc';
+let prevCpuTicks = null; // { total: [...], cores: [[...], ...] }
+
+function parseCpuTicks() {
+    try {
+        const stat = fs.readFileSync(`${HOST_PROC}/stat`, 'utf8');
+        const lines = stat.split('\n');
+        const result = { total: null, cores: [] };
+        for (const line of lines) {
+            if (line.startsWith('cpu')) {
+                const parts = line.trim().split(/\s+/);
+                const name = parts[0];
+                const ticks = parts.slice(1).map(Number);
+                if (name === 'cpu') {
+                    result.total = ticks;
+                } else {
+                    result.cores.push(ticks);
+                }
+            }
+        }
+        return result;
+    } catch {
+        return null;
+    }
+}
+
+function calcUsage(prev, cur) {
+    if (!prev || !cur || prev.length === 0 || cur.length === 0) return 0;
+    const prevIdle = prev[3] + (prev[4] || 0); // idle + iowait
+    const curIdle = cur[3] + (cur[4] || 0);
+    const prevTotal = prev.reduce((a, b) => a + b, 0);
+    const curTotal = cur.reduce((a, b) => a + b, 0);
+    const totalDelta = curTotal - prevTotal;
+    const idleDelta = curIdle - prevIdle;
+    if (totalDelta <= 0) return 0;
+    return Math.round(((totalDelta - idleDelta) / totalDelta) * 100);
+}
+
+function getMemoryStats() {
+    try {
+        const meminfo = fs.readFileSync(`${HOST_PROC}/meminfo`, 'utf8');
+        const vals = {};
+        for (const line of meminfo.split('\n')) {
+            const m = line.match(/^(\w+):\s+(\d+)/);
+            if (m) vals[m[1]] = parseInt(m[2], 10); // in kB
+        }
+        const totalKB = vals.MemTotal || 0;
+        const availKB = vals.MemAvailable || 0;
+        const usedKB = totalKB - availKB;
+        return {
+            total_gb: +(totalKB / 1048576).toFixed(1),
+            used_gb: +(usedKB / 1048576).toFixed(1),
+            percent: totalKB > 0 ? Math.round((usedKB / totalKB) * 100) : 0,
+        };
+    } catch {
+        return null;
+    }
+}
+
+function getGpuStats() {
+    try {
+        const out = execSync(
+            'nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu,name --format=csv,noheader,nounits',
+            { timeout: 3000, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }
+        ).trim();
+        if (!out) return null;
+        const gpus = out.split('\n').map(line => {
+            const [util, memUsed, memTotal, temp, ...nameParts] = line.split(',').map(s => s.trim());
+            return {
+                name: nameParts.join(',') || 'GPU',
+                utilization: parseInt(util, 10),
+                memory_used_mb: parseInt(memUsed, 10),
+                memory_total_mb: parseInt(memTotal, 10),
+                temperature: parseInt(temp, 10),
+            };
+        });
+        return gpus;
+    } catch {
+        return null;
+    }
+}
+
+function getSystemStats() {
+    const curTicks = parseCpuTicks();
+    let cpu = null;
+    if (curTicks && prevCpuTicks) {
+        cpu = {
+            aggregate: calcUsage(prevCpuTicks.total, curTicks.total),
+            cores: curTicks.cores.map((core, i) =>
+                calcUsage(prevCpuTicks.cores[i], core)
+            ),
+        };
+    }
+    prevCpuTicks = curTicks;
+    return {
+        cpu,
+        memory: getMemoryStats(),
+        gpu: getGpuStats(),
+    };
+}
 
 // Mindserver is:
 // - central hub for communication between all agent processes
@@ -479,8 +583,10 @@ function addListener(listener_socket) {
                     }
                 }
             }
+            const systemStats = getSystemStats();
             for (let listener of agent_listeners) {
                 listener.emit('state-update', states);
+                listener.emit('system-stats', systemStats);
             }
         }, 1000);
     }
