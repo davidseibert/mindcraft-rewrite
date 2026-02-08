@@ -6,12 +6,13 @@ import { itemSatisfied, rotateXZ } from './utils.js';
 import * as skills from '../library/skills.js';
 import * as world from '../library/world.js';
 import * as mc from '../../utils/mcdata.js';
+import settings from '../settings.js';
 
 
 export class NPCContoller {
     constructor(agent) {
         this.agent = agent;
-        this.data = NPCData.fromObject(agent.prompter.profile.npc);
+        this.data = NPCData.fromObject(settings.profile.npc);
         this.temp_goals = [];
         this.item_goal = new ItemGoal(agent, this.data);
         this.build_goal = new BuildGoal(agent);
@@ -74,7 +75,6 @@ export class NPCContoller {
             // Persue goal
             if (!this.agent.actions.resume_func) {
                 this.executeNext();
-                this.agent.history.save();
             }
         });
     }
@@ -89,17 +89,8 @@ export class NPCContoller {
 
         if (!this.data.do_set_goal) return;
 
-        let past_goals = {...this.last_goals};
-        for (let goal in this.data.goals) {
-            if (past_goals[goal.name] === undefined) past_goals[goal.name] = true;
-        }
-        let res = await this.agent.prompter.promptGoalSetting(this.agent.history.getHistory(), past_goals);
-        if (res) {
-            this.data.curr_goal = res;
-            console.log('Set new goal: ', res.name, ' x', res.quantity);
-        } else {
-            console.log('Error setting new goal.');
-        }
+        // Goal setting LLM call is handled by Python brain
+        return null;
     }
 
     async executeNext() {

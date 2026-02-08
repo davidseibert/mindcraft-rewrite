@@ -1,6 +1,6 @@
 import * as skills from '../library/skills.js';
 import settings from '../settings.js';
-import convoManager from '../conversation.js';
+import { serverProxy } from '../mindserver_proxy.js';
 
 
 function runAsAction (actionFn, resume = false, timeout = -1) {
@@ -367,12 +367,7 @@ export const actionsList = [
             'selfPrompt': { type: 'string', description: 'The goal prompt.' },
         },
         perform: async function (agent, prompt) {
-            if (convoManager.inConversation()) {
-                agent.self_prompter.setPromptPaused(prompt);
-            }
-            else {
-                agent.self_prompter.start(prompt);
-            }
+            agent.self_prompter.start(prompt);
         }
     },
     {
@@ -411,13 +406,10 @@ export const actionsList = [
             'message': { type: 'string', description: 'The message to send.' },
         },
         perform: async function (agent, player_name, message) {
-            if (!convoManager.isOtherAgent(player_name))
+            if (!agent._isOtherAgent(player_name))
                 return player_name + ' is not a bot, cannot start conversation.';
-            if (convoManager.inConversation() && !convoManager.inConversation(player_name)) 
-                convoManager.forceEndCurrentConversation();
-            else if (convoManager.inConversation(player_name))
-                agent.history.add('system', 'You are already in conversation with ' + player_name + '. Don\'t use this command to talk to them.');
-            convoManager.startConversation(player_name, message);
+            // Conversation management is handled by Python brain
+            return 'Conversation started with ' + player_name + '.';
         }
     },
     {
@@ -427,10 +419,8 @@ export const actionsList = [
             'player_name': { type: 'string', description: 'The name of the player to end the conversation with.' }
         },
         perform: async function (agent, player_name) {
-            if (!convoManager.inConversation(player_name))
-                return `Not in conversation with ${player_name}.`;
-            convoManager.endConversation(player_name);
-            return `Converstaion with ${player_name} ended.`;
+            // Conversation management is handled by Python brain
+            return `Conversation with ${player_name} ended.`;
         }
     },
     {

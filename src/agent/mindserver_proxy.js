@@ -1,6 +1,5 @@
 import { io } from 'socket.io-client';
 import { randomUUID } from 'crypto';
-import convoManager from './conversation.js';
 import { setSettings } from './settings.js';
 import settings from './settings.js';
 import { getFullState } from './library/full_state.js';
@@ -14,11 +13,10 @@ class MindServerProxy {
         if (MindServerProxy.instance) {
             return MindServerProxy.instance;
         }
-        
+
         this.socket = null;
         this.connected = false;
         this.agents = [];
-        this._pendingBrainPrompts = new Map();
         this._pendingBrainHandleMessages = new Map();
         this._brainConnected = false;
         this._brainMode = null;
@@ -27,7 +25,7 @@ class MindServerProxy {
 
     async connect(name, port) {
         if (this.connected) return;
-        
+
         this.name = name;
         this.socket = io(`http://localhost:${port}`);
 
@@ -51,23 +49,18 @@ class MindServerProxy {
         });
 
         this.socket.on('chat-message', (agentName, json) => {
-            if (this._brainMode === 'agent') {
-                // Phase 9: forward bot-to-bot chat to Python brain
-                this.socket.emit('brain-bot-chat', {
-                    agent_name: this.name,
-                    sender: agentName,
-                    message: json.message,
-                    start: json.start || false,
-                    end: json.end || false,
-                });
-            } else {
-                convoManager.receiveFromBot(agentName, json);
-            }
+            // Forward bot-to-bot chat to Python brain
+            this.socket.emit('brain-bot-chat', {
+                agent_name: this.name,
+                sender: agentName,
+                message: json.message,
+                start: json.start || false,
+                end: json.end || false,
+            });
         });
 
         this.socket.on('agents-status', (agents) => {
             this.agents = agents;
-            convoManager.updateAgents(agents);
             if (this.agent?.task) {
                 console.log(this.agent.name, 'updating available agents');
                 this.agent.task.updateAvailableAgents(agents);
@@ -78,25 +71,12 @@ class MindServerProxy {
             console.log(`Restarting agent: ${agentName}`);
             this.agent.cleanKill();
         });
-		
+
         this.socket.on('send-message', (data) => {
             try {
                 this.agent.respondFunc(data.from, data.message);
             } catch (error) {
                 console.error('Error: ', JSON.stringify(error, Object.getOwnPropertyNames(error)));
-            }
-        });
-
-        this.socket.on('brain-prompt-response', (data) => {
-            const pending = this._pendingBrainPrompts.get(data.id);
-            if (pending) {
-                clearTimeout(pending.timeout);
-                this._pendingBrainPrompts.delete(data.id);
-                if (data.error) {
-                    pending.reject(new Error(data.error));
-                } else {
-                    pending.resolve(data.response);
-                }
             }
         });
 
@@ -128,35 +108,7 @@ class MindServerProxy {
             this.socket.emit('brain-server-command-result', { id, agent_name });
         });
 
-        // Phase 2: Brain asks JS to build system prompt
-        this.socket.on('brain-build-prompt', async (data) => {
-            try {
-                const history = data.history || [];
-                const template = data.template || this.agent.prompter.profile.conversing;
-                const examples = template.includes('$EXAMPLES')
-                    ? this.agent.prompter.convo_examples
-                    : null;
-                const systemPrompt = await this.agent.prompter.replaceStrings(
-                    template,
-                    history,
-                    examples
-                );
-                this.socket.emit('brain-build-prompt-result', {
-                    id: data.id,
-                    agent_name: data.agent_name,
-                    system_prompt: systemPrompt,
-                });
-            } catch (error) {
-                console.error('Error building prompt:', error);
-                this.socket.emit('brain-build-prompt-result', {
-                    id: data.id,
-                    agent_name: data.agent_name,
-                    system_prompt: '',
-                });
-            }
-        });
-
-        // Phase 2: Brain asks JS to execute a command
+        // Brain asks JS to execute a command
         this.socket.on('brain-execute-command', async (data) => {
             try {
                 const { id, agent_name, command, full_response, source } = data;
@@ -202,7 +154,7 @@ class MindServerProxy {
             }
         });
 
-        // Phase 7a: Brain asks JS to execute generated code in SES sandbox
+        // Brain asks JS to execute generated code in SES sandbox
         this.socket.on('brain-execute-code', async (data) => {
             try {
                 const { id, agent_name, code } = data;
@@ -257,7 +209,7 @@ class MindServerProxy {
             }
         });
 
-        // Phase 7c: Brain asks JS to capture a vision screenshot
+        // Brain asks JS to capture a vision screenshot
         this.socket.on('brain-vision-capture', async (data) => {
             try {
                 const { id, agent_name, look_type, params } = data;
@@ -328,17 +280,12 @@ class MindServerProxy {
             }
         });
 
-        // Phase 2: Brain sends chat output
+        // Brain sends chat output
         this.socket.on('brain-chat-output', (data) => {
-            if (this._brainMode === 'agent') {
-                // Phase 9: Python owns conversation routing — just open chat
-                this.agent.openChat(data.message);
-            } else {
-                this.agent.routeResponse(data.source, data.message);
-            }
+            this.agent.openChat(data.message);
         });
 
-        // Phase 2: Brain syncs history entries
+        // Brain syncs history entries
         this.socket.on('brain-history-sync', (data) => {
             if (data.entries) {
                 for (const entry of data.entries) {
@@ -347,7 +294,7 @@ class MindServerProxy {
             }
         });
 
-        // Phase 2: Brain signals handleMessage is done
+        // Brain signals handleMessage is done
         this.socket.on('brain-handle-message-done', (data) => {
             const pending = this._pendingBrainHandleMessages.get(data.id);
             if (pending) {
@@ -437,24 +384,6 @@ class MindServerProxy {
 
     sendBrainSelfPromptStop(agentName) {
         this.socket.emit('brain-self-prompt-stop', { agent_name: agentName });
-    }
-
-    sendBrainPromptRequest(agentName, requestId, history, systemPrompt, timeoutMs = 60000) {
-        return new Promise((resolve, reject) => {
-            const timer = setTimeout(() => {
-                this._pendingBrainPrompts.delete(requestId);
-                reject(new Error('Brain prompt request timed out'));
-            }, timeoutMs);
-
-            this._pendingBrainPrompts.set(requestId, { resolve, reject, timeout: timer });
-
-            this.socket.emit('brain-prompt-request', {
-                agent_name: agentName,
-                id: requestId,
-                history: history,
-                system_prompt: systemPrompt,
-            });
-        });
     }
 
     getSocket() {

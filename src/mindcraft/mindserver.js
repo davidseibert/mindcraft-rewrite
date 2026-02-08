@@ -144,20 +144,13 @@ export function createMindServer(host_public = false, port = 8080) {
                     console.log(`Brain disconnected for agent: ${agentName} (mode=${disconnectedMode})`);
                     delete brain_connections[agentName];
 
-                    if (disconnectedMode === 'agent') {
-                        // In agent mode, Python owns the lifecycle — auto-destroy the agent
-                        console.log(`Auto-destroying agent ${agentName} (Python brain disconnected)`);
-                        if (agent_connections[agentName]) {
-                            mindcraft.destroyAgent(agentName);
-                            delete agent_connections[agentName];
-                        }
-                        agentsStatusUpdate();
-                    } else {
-                        // In prompt/agentic modes, just notify the agent so JS can fall back
-                        if (agent_connections[agentName]?.socket) {
-                            agent_connections[agentName].socket.emit('brain-status', { connected: false, mode: null });
-                        }
+                    // Python owns the lifecycle — auto-destroy the agent
+                    console.log(`Auto-destroying agent ${agentName} (Python brain disconnected)`);
+                    if (agent_connections[agentName]) {
+                        mindcraft.destroyAgent(agentName);
+                        delete agent_connections[agentName];
                     }
+                    agentsStatusUpdate();
                 }
             }
         });
@@ -249,21 +242,6 @@ export function createMindServer(host_public = false, port = 8080) {
             }
         });
 
-        socket.on('brain-prompt-request', (data) => {
-            const { agent_name } = data;
-            const brain = brain_connections[agent_name];
-            if (brain) {
-                brain.socket.emit('brain-prompt-request', data);
-            } else {
-                // No brain connected — tell the agent process so it can fall back to JS model
-                socket.emit('brain-prompt-response', {
-                    agent_name,
-                    id: data.id,
-                    error: 'No brain connected',
-                });
-            }
-        });
-
         socket.on('brain-execute-command', (data) => {
             const { agent_name } = data;
             if (!agent_connections[agent_name]?.socket) {
@@ -279,17 +257,6 @@ export function createMindServer(host_public = false, port = 8080) {
             }
         });
 
-        socket.on('brain-prompt-response', (data) => {
-            const { agent_name } = data;
-            if (!agent_connections[agent_name]?.socket) {
-                console.warn(`brain-prompt-response: agent ${agent_name} not found or no socket`);
-                return;
-            }
-            agent_connections[agent_name].socket.emit('brain-prompt-response', data);
-        });
-
-        // --- Phase 2 relay events ---
-
         // Agent → Brain: delegate full handleMessage
         socket.on('brain-handle-message', (data) => {
             const brain = brain_connections[data.agent_name];
@@ -297,22 +264,6 @@ export function createMindServer(host_public = false, port = 8080) {
                 brain.socket.emit('brain-handle-message', data);
             } else {
                 console.warn(`brain-handle-message: no brain for ${data.agent_name}`);
-            }
-        });
-
-        // Brain → Agent: request system prompt build
-        socket.on('brain-build-prompt', (data) => {
-            const agent = agent_connections[data.agent_name];
-            if (agent?.socket) {
-                agent.socket.emit('brain-build-prompt', data);
-            }
-        });
-
-        // Agent → Brain: return built system prompt
-        socket.on('brain-build-prompt-result', (data) => {
-            const brain = brain_connections[data.agent_name];
-            if (brain) {
-                brain.socket.emit('brain-build-prompt-result', data);
             }
         });
 

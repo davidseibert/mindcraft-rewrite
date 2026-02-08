@@ -9,7 +9,7 @@ import {
     getBlockAtPosition,
     getFirstBlockAboveHead
 } from "./world.js";
-import convoManager from '../conversation.js';
+import { serverProxy } from '../mindserver_proxy.js';
 
 export function getFullState(agent) {
     const bot = agent.bot;
@@ -34,7 +34,7 @@ export function getFullState(agent) {
     const head = getBlockAtPosition(bot, 0, 1, 0).name;
 
     let players = getNearbyPlayerNames(bot);
-    let bots = convoManager.getInGameAgents().filter(b => b !== agent.name);
+    let bots = serverProxy.getAgents().filter(a => a.in_game && a.name !== agent.name).map(a => a.name);
     players = players.filter(p => !bots.includes(p));
 
     const helmet = bot.inventory.slots[5];

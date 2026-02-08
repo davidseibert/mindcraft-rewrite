@@ -1,7 +1,7 @@
 import * as world from '../library/world.js';
 import * as mc from '../../utils/mcdata.js';
 import { getCommandDocs } from './index.js';
-import convoManager from '../conversation.js';
+import { serverProxy } from '../mindserver_proxy.js';
 import { checkLevelBlueprint, checkBlueprint } from '../tasks/construction_tasks.js';
 import { load } from 'cheerio';
 
@@ -53,7 +53,7 @@ export const queryList = [
 
 
             let players = world.getNearbyPlayerNames(bot);
-            let bots = convoManager.getInGameAgents().filter(b => b !== agent.name);
+            let bots = serverProxy.getAgents().filter(a => a.in_game && a.name !== agent.name).map(a => a.name);
             players = players.filter(p => !bots.includes(p));
 
             res += '\n- Nearby Human Players: ' + (players.length > 0 ? players.join(', ') : 'None.');
@@ -151,7 +151,7 @@ export const queryList = [
             let bot = agent.bot;
             let res = 'NEARBY_ENTITIES';
             let players = world.getNearbyPlayerNames(bot);
-            let bots = convoManager.getInGameAgents().filter(b => b !== agent.name);
+            let bots = serverProxy.getAgents().filter(a => a.in_game && a.name !== agent.name).map(a => a.name);
             players = players.filter(p => !bots.includes(p));
 
             for (const player of players) {

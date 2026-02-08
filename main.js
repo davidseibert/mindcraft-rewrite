@@ -1,7 +1,3 @@
-// When Python brain handles all LLM calls, JS model adapters are never used
-// but still constructed at startup. Provide a dummy key so they don't throw.
-if (!process.env.OPENAI_API_KEY) process.env.OPENAI_API_KEY = 'unused-python-brain';
-
 import * as Mindcraft from './src/mindcraft/mindcraft.js';
 import settings from './settings.js';
 import yargs from 'yargs';
