@@ -324,14 +324,6 @@ export function createMindServer(host_public = false, port = 8080) {
             }
         });
 
-        // Brain → Agent: history sync
-        socket.on('brain-history-sync', (data) => {
-            const agent = agent_connections[data.agent_name];
-            if (agent?.socket) {
-                agent.socket.emit('brain-history-sync', data);
-            }
-        });
-
         // Brain → Agent: handle-message done
         socket.on('brain-handle-message-done', (data) => {
             const agent = agent_connections[data.agent_name];

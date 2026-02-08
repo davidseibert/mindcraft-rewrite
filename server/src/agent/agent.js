@@ -33,21 +33,11 @@ export class Agent {
             return;
         }
 
-        this.history = { turns: [], memory: '', add() {}, save() {}, load() { return null; }, getHistory() { return []; }, clear() {} };
         this.coder = new Coder(this);
         this.memory_bank = new MemoryBank();
         this.self_prompter = new SelfPrompter(this);
 
-        let save_data = null;
-        if (load_mem) {
-            save_data = this.history.load();
-        }
-        let taskStart = null;
-        if (save_data) {
-            taskStart = save_data.taskStart;
-        } else {
-            taskStart = Date.now();
-        }
+        let taskStart = Date.now();
         this.task = new Task(this, settings.task, taskStart);
         this.blocked_actions = (settings.blocked_actions || []).concat(this.task.blocked_actions || []);
         blacklistCommands(this.blocked_actions);
@@ -107,7 +97,7 @@ export class Agent {
                 console.log(`${this.name} spawned.`);
                 this.clearBotLogs();
 
-                this._setupEventHandlers(save_data, init_message);
+                this._setupEventHandlers(init_message);
                 this.startEvents();
 
                 if (!load_mem) {
@@ -132,7 +122,7 @@ export class Agent {
         });
     }
 
-    async _setupEventHandlers(save_data, init_message) {
+    async _setupEventHandlers(init_message) {
         const ignore_messages = [
             "Set own game mode to",
             "Set the time to",
@@ -181,9 +171,6 @@ export class Agent {
             bannedFood: ["rotten_flesh", "spider_eye", "poisonous_potato", "pufferfish", "chicken"]
         };
 
-        if (save_data?.self_prompt) {
-            await this.self_prompter.handleLoad(save_data.self_prompt, save_data.self_prompting_state);
-        }
         if (init_message) {
             await this.handleMessage('system', init_message, 2);
         }
@@ -241,9 +228,6 @@ export class Agent {
                     return false;
                 }
                 this.routeResponse(source, `*${source} used ${user_command_name.substring(1)}*`);
-                if (user_command_name === '!newAction') {
-                    this.history.add(source, message);
-                }
                 let execute_res = await executeCommand(this, message);
                 if (execute_res)
                     this.routeResponse(source, execute_res);

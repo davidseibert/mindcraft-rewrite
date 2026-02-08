@@ -278,15 +278,6 @@ class MindServerProxy {
             this.agent.openChat(data.message);
         });
 
-        // Brain syncs history entries
-        this.socket.on('brain-history-sync', (data) => {
-            if (data.entries) {
-                for (const entry of data.entries) {
-                    this.agent.history.add(entry.name, entry.content);
-                }
-            }
-        });
-
         // Brain signals handleMessage is done
         this.socket.on('brain-handle-message-done', (data) => {
             const pending = this._pendingBrainHandleMessages.get(data.id);

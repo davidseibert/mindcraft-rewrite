@@ -76,9 +76,6 @@ async def _brain(
     logger.info("Waiting for agent %s to be in game...", agent_name)
     await bridge.wait_for_agent_in_game(agent_name)
 
-    logger.info("Registering as brain for agent: %s", agent_name)
-    await bridge.register_as_brain(agent_name, mode="agent")
-
     # Set up embedding service + skill library
     embedding_svc = EmbeddingService(model=embedding_model)
     skill_library = SkillLibrary(embedding_service=embedding_svc)
@@ -118,7 +115,7 @@ async def _brain(
     mc_agent.refresh_system_prompt()
     logger.info("System prompt loaded (%d chars)", len(mc_agent._system_prompt))
 
-    # Register event handlers
+    # Register event handlers before brain registration so no messages are missed
     async def handle_message(msg: BrainHandleMessage) -> None:
         try:
             await mc_agent.handle_message(msg.source, msg.message, msg.behavior_log)
@@ -143,6 +140,9 @@ async def _brain(
             await mc_agent.stop_self_prompting()
 
     bridge.set_self_prompt_handler(self_prompt_control)
+
+    logger.info("Registering as brain for agent: %s", agent_name)
+    await bridge.register_as_brain(agent_name, mode="agent")
 
     logger.info("Brain running (model=%s). Press Ctrl+C to stop.", model)
 
@@ -319,6 +319,12 @@ async def _run(
                 raise
 
         await bridge.wait_for_agent_in_game(agent_name)
+
+        # Drop-and-ack handler for messages during setup (RCON chat noise)
+        async def _noop_handle(msg: BrainHandleMessage) -> None:
+            await bridge.send_handle_message_done(msg.agent_name, msg.id, False)
+
+        bridge.set_handle_message_handler(_noop_handle)
         await bridge.register_as_brain(agent_name, mode="agent")
 
         # Init shared resources once
