@@ -2,7 +2,7 @@
 
 import pytest
 
-from mindcraft_brain.models.state import AgentFullState, AgentStatus
+from brain.models.state import AgentFullState, AgentStatus
 
 
 SAMPLE_FULL_STATE = {

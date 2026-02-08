@@ -12,10 +12,10 @@ import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Coroutine
 
-from mindcraft_brain.conversation.bot_responder import should_respond_to_bot
+from brain.conversation.bot_responder import should_respond_to_bot
 
 if TYPE_CHECKING:
-    from mindcraft_brain.bridge.client import MindcraftBridge
+    from brain.bridge.client import MindcraftBridge
 
 logger = logging.getLogger(__name__)
 

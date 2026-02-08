@@ -4,8 +4,8 @@ import asyncio
 
 import pytest
 
-from mindcraft_brain.tools.commands import ALL_COMMANDS, CommandDef, ParamDef
-from mindcraft_brain.tools.tool_builder import (
+from brain.tools.commands import ALL_COMMANDS, CommandDef, ParamDef
+from brain.tools.tool_builder import (
     build_json_schema,
     build_tools,
     filter_commands,

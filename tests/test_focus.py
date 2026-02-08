@@ -7,8 +7,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from mindcraft_brain.tools.commands import ALL_COMMANDS
-from mindcraft_brain.tools.focus import (
+from brain.tools.commands import ALL_COMMANDS
+from brain.tools.focus import (
     CORE_COMMANDS,
     DEFAULT_FOCUS,
     FOCUS_AREAS,

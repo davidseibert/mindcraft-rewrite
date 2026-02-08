@@ -11,7 +11,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from mindcraft_brain.bridge.client import MindcraftBridge
+    from brain.bridge.client import MindcraftBridge
 
 logger = logging.getLogger(__name__)
 

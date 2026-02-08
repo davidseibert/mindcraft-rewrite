@@ -1,6 +1,6 @@
 """Tests for MemoryBank."""
 
-from mindcraft_brain.history.memory_bank import MemoryBank
+from brain.history.memory_bank import MemoryBank
 
 
 def test_remember_and_recall():

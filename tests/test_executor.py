@@ -6,14 +6,14 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from mindcraft_brain.executor.executor import (
+from brain.executor.executor import (
     DEFAULT_MAX_TURNS,
     TASK_PROMPTS,
     ExecutorResult,
     TaskExecutor,
 )
-from mindcraft_brain.executor.task_tools import TASK_TOOL_SETS
-from mindcraft_brain.models.state import (
+from brain.executor.task_tools import TASK_TOOL_SETS
+from brain.models.state import (
     ActionState,
     AgentFullState,
     Equipment,

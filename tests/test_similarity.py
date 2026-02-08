@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from mindcraft_brain.embeddings.similarity import (
+from brain.embeddings.similarity import (
     _get_words,
     cosine_similarity,
     word_overlap_score,

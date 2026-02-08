@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from mindcraft_brain.executor.planner import (
+from brain.executor.planner import (
     KNOWN_RECIPES,
     PlanStep,
     make_plan,
 )
-from mindcraft_brain.executor.task_tools import TASK_TOOL_SETS
+from brain.executor.task_tools import TASK_TOOL_SETS
 
 
 class TestPlanStep:

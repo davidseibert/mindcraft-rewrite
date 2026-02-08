@@ -1,6 +1,6 @@
 """Tests for the static command registry."""
 
-from mindcraft_brain.tools.commands import (
+from brain.tools.commands import (
     ACTIONS,
     ALL_COMMANDS,
     QUERIES,

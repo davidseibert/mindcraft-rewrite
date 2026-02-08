@@ -5,14 +5,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from mindcraft_brain.conversation.manager import (
+from brain.conversation.manager import (
     FAST_DELAY,
     LONG_DELAY,
     ConversationManager,
     _Conversation,
     _QueuedMessage,
 )
-from mindcraft_brain.models.state import (
+from brain.models.state import (
     ActionState,
     AgentFullState,
     AgentStatus,
@@ -204,7 +204,7 @@ async def test_end_all_conversations(manager):
 @pytest.mark.asyncio
 async def test_receive_from_bot_starts_conversation(manager):
     """Receiving a message with start=True creates a conversation."""
-    with patch("mindcraft_brain.conversation.manager.should_respond_to_bot", new_callable=AsyncMock, return_value=True):
+    with patch("brain.conversation.manager.should_respond_to_bot", new_callable=AsyncMock, return_value=True):
         await manager.receive_from_bot("bob", "Hello!", start=True, end=False)
 
     assert manager.in_conversation("bob") is True
@@ -222,7 +222,7 @@ async def test_receive_from_bot_ignores_when_in_other_convo(manager, mock_bridge
     )
     mock_bridge.agent_states["carol"] = _make_full_state("carol")
 
-    with patch("mindcraft_brain.conversation.manager.should_respond_to_bot", new_callable=AsyncMock, return_value=True):
+    with patch("brain.conversation.manager.should_respond_to_bot", new_callable=AsyncMock, return_value=True):
         await manager.receive_from_bot("carol", "Hey andy!", start=True, end=False)
 
     # Should have sent rejection to carol
@@ -235,7 +235,7 @@ async def test_receive_ignores_when_ignore_until_start(manager):
     convo = manager._get_convo("bob")
     convo.ignore_until_start = True
 
-    with patch("mindcraft_brain.conversation.manager.should_respond_to_bot", new_callable=AsyncMock, return_value=True):
+    with patch("brain.conversation.manager.should_respond_to_bot", new_callable=AsyncMock, return_value=True):
         await manager.receive_from_bot("bob", "hello", start=False, end=False)
 
     # Should not have queued anything
@@ -382,7 +382,7 @@ async def test_schedule_i_busy_llm_decides(manager, mock_bridge):
         convo = manager._get_convo("bob")
         convo.active = True
 
-        with patch("mindcraft_brain.conversation.manager.should_respond_to_bot",
+        with patch("brain.conversation.manager.should_respond_to_bot",
                     new_callable=AsyncMock, return_value=True):
             await manager._schedule_process_in_message("bob", "hello", convo)
             assert convo._timer_task is not None
@@ -402,7 +402,7 @@ async def test_schedule_i_busy_llm_says_no(manager, mock_bridge):
         convo = manager._get_convo("bob")
         convo.active = True
 
-        with patch("mindcraft_brain.conversation.manager.should_respond_to_bot",
+        with patch("brain.conversation.manager.should_respond_to_bot",
                     new_callable=AsyncMock, return_value=False):
             await manager._schedule_process_in_message("bob", "hello", convo)
             assert convo._timer_task is None

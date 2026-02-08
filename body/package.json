@@ -1,5 +1,5 @@
 {
-    "name": "mindcraft",
+    "name": "body",
     "type": "module",
     "dependencies": {
         "@google/genai": "^1.15.0",

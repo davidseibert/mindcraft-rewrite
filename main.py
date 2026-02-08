@@ -28,11 +28,11 @@ mlflow.pydantic_ai.autolog()
 from pydantic_ai import Embedder
 from pydantic_ai.settings import ModelSettings
 
-from mindcraft_brain.agent.minecraft_agent import MinecraftAgent
-from mindcraft_brain.bridge.client import MindcraftBridge
-from mindcraft_brain.embeddings.skill_library import SkillLibrary
-from mindcraft_brain.evals.world_setup import reset_world, setup_task
-from mindcraft_brain.models.protocol import BrainHandleMessage
+from brain.agent.minecraft_agent import MinecraftAgent
+from brain.bridge.client import MindcraftBridge
+from brain.embeddings.skill_library import SkillLibrary
+from brain.evals.world_setup import reset_world, setup_task
+from brain.models.protocol import BrainHandleMessage
 
 logging.basicConfig(
     level=logging.INFO,
@@ -316,7 +316,7 @@ async def _run(
     embedding_model: str = "openai:text-embedding-3-small",
 ) -> list[dict[str, Any]]:
     """Run the task for N iterations, reusing the same bot."""
-    from mindcraft_brain.evals.runner import get_inventory
+    from brain.evals.runner import get_inventory
 
     bridge = MindcraftBridge(server_url=server_url)
     results: list[dict[str, Any]] = []
@@ -475,8 +475,8 @@ def eval_cmd(
     embedding_model: Annotated[str, typer.Option(help="Embedding model for skill library")] = "openai:text-embedding-3-small",
 ) -> None:
     """Run task evaluations from a JSON dataset."""
-    from mindcraft_brain.evals.runner import run_single_task
-    from mindcraft_brain.evals.task_eval import TaskInputs, TaskOutput, load_task_dataset
+    from brain.evals.runner import run_single_task
+    from brain.evals.task_eval import TaskInputs, TaskOutput, load_task_dataset
 
     async def _eval() -> None:
         dataset = load_task_dataset(task_path)

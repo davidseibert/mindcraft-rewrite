@@ -5,9 +5,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from mindcraft_brain.bridge.client import MindcraftBridge
-from mindcraft_brain.models.protocol import CodeExecutionResult
-from mindcraft_brain.models.state import AgentStatus
+from brain.bridge.client import MindcraftBridge
+from brain.models.protocol import CodeExecutionResult
+from brain.models.state import AgentStatus
 
 
 @pytest.fixture
@@ -85,7 +85,7 @@ class TestWaitForAgentInGame:
                     AgentStatus(name="andy", in_game=True, socket_connected=True),
                 ]
 
-        with patch("mindcraft_brain.bridge.client.asyncio.sleep", fake_sleep):
+        with patch("brain.bridge.client.asyncio.sleep", fake_sleep):
             await bridge.wait_for_agent_in_game("andy", timeout=10, poll_interval=0.01)
 
     @pytest.mark.asyncio

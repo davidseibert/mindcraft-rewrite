@@ -14,10 +14,10 @@ from typing import TYPE_CHECKING
 from pydantic_ai import Agent
 from pydantic_ai.messages import BinaryContent
 
-from mindcraft_brain.prompt.renderer import format_stats
+from brain.prompt.renderer import format_stats
 
 if TYPE_CHECKING:
-    from mindcraft_brain.models.state import AgentFullState
+    from brain.models.state import AgentFullState
 
 logger = logging.getLogger(__name__)
 

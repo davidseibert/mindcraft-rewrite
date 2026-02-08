@@ -20,12 +20,12 @@ from pydantic_ai.messages import ModelResponse
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
 
-from mindcraft_brain.history.conversation import ConversationHistory
-from mindcraft_brain.history.memory_bank import MemoryBank
-from mindcraft_brain.prompt.renderer import render_system_prompt
-from mindcraft_brain.conversation.manager import ConversationManager
-from mindcraft_brain.tools.commands import ALL_COMMANDS
-from mindcraft_brain.tools.focus import (
+from brain.history.conversation import ConversationHistory
+from brain.history.memory_bank import MemoryBank
+from brain.prompt.renderer import render_system_prompt
+from brain.conversation.manager import ConversationManager
+from brain.tools.commands import ALL_COMMANDS
+from brain.tools.focus import (
     DEFAULT_FOCUS,
     FOCUS_AREAS,
     build_all_focused_tool_sets,
@@ -33,11 +33,11 @@ from mindcraft_brain.tools.focus import (
 )
 
 if TYPE_CHECKING:
-    from mindcraft_brain.bridge.client import MindcraftBridge
-    from mindcraft_brain.codegen.code_generator import CodeGenerator
-    from mindcraft_brain.embeddings.skill_library import SkillLibrary
-    from mindcraft_brain.executor.executor import TaskExecutor
-    from mindcraft_brain.vision.interpreter import VisionInterpreter
+    from brain.bridge.client import MindcraftBridge
+    from brain.codegen.code_generator import CodeGenerator
+    from brain.embeddings.skill_library import SkillLibrary
+    from brain.executor.executor import TaskExecutor
+    from brain.vision.interpreter import VisionInterpreter
 
 logger = logging.getLogger(__name__)
 
@@ -112,7 +112,7 @@ class MinecraftAgent:
         # Code generation
         self.code_generator: CodeGenerator | None = None
         if allow_insecure_coding:
-            from mindcraft_brain.codegen.code_generator import CodeGenerator as CG
+            from brain.codegen.code_generator import CodeGenerator as CG
             self.code_generator = CG(
                 bridge=bridge,
                 model=model,
@@ -128,7 +128,7 @@ class MinecraftAgent:
         # Vision analysis
         self.vision_interpreter: VisionInterpreter | None = None
         if allow_vision:
-            from mindcraft_brain.vision.interpreter import VisionInterpreter as VI
+            from brain.vision.interpreter import VisionInterpreter as VI
             self.vision_interpreter = VI(model=model, agent_name=agent_name)
             vision_tools = self._make_vision_tools()
             # Add vision tools to ALL focus areas — they should be available
@@ -219,7 +219,7 @@ class MinecraftAgent:
         # Executor sub-agent system
         self.executor: TaskExecutor | None = None
         if use_executor:
-            from mindcraft_brain.executor.executor import TaskExecutor as TE
+            from brain.executor.executor import TaskExecutor as TE
             self.executor = TE(
                 bridge=bridge,
                 model=model,
@@ -315,7 +315,7 @@ class MinecraftAgent:
         Returns True/False if a plan was found and executed, or None if
         no plan was found (caller should fall back to flat loop).
         """
-        from mindcraft_brain.executor.planner import KNOWN_RECIPES, make_plan
+        from brain.executor.planner import KNOWN_RECIPES, make_plan
 
         target = self._extract_target_from_goal(goal)
         if target is None:
@@ -398,7 +398,7 @@ class MinecraftAgent:
 
         Simple substring match against KNOWN_RECIPES keys.
         """
-        from mindcraft_brain.executor.planner import KNOWN_RECIPES
+        from brain.executor.planner import KNOWN_RECIPES
 
         goal_lower = goal.lower()
         # Try longest match first to prefer "stone_pickaxe" over "pickaxe"

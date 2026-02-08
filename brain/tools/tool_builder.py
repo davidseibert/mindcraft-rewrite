@@ -11,7 +11,7 @@ from typing import Any, Callable, Coroutine
 
 from pydantic_ai import Tool
 
-from mindcraft_brain.tools.commands import CommandDef, ParamDef
+from brain.tools.commands import CommandDef, ParamDef
 
 logger = logging.getLogger(__name__)
 

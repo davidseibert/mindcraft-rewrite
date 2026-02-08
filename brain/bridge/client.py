@@ -9,12 +9,12 @@ from typing import Any, Callable, Coroutine
 
 import socketio
 
-from mindcraft_brain.models.protocol import (
+from brain.models.protocol import (
     BrainHandleMessage,
     CodeExecutionResult,
     VisionCaptureResult,
 )
-from mindcraft_brain.models.state import AgentFullState, AgentStatus
+from brain.models.state import AgentFullState, AgentStatus
 
 logger = logging.getLogger(__name__)
 

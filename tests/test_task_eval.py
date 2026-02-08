@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from mindcraft_brain.evals.task_eval import (
+from brain.evals.task_eval import (
     DEFAULT_AGENT_NAMES,
     AgentTaskData,
     TaskInputs,

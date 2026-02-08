@@ -5,7 +5,7 @@ import base64
 import pytest
 from pydantic_ai.models.test import TestModel
 
-from mindcraft_brain.models.state import (
+from brain.models.state import (
     ActionState,
     AgentFullState,
     Equipment,
@@ -16,7 +16,7 @@ from mindcraft_brain.models.state import (
     Position,
     SurroundingsState,
 )
-from mindcraft_brain.vision.interpreter import (
+from brain.vision.interpreter import (
     VISION_ANALYSIS_TEMPLATE,
     VisionInterpreter,
 )

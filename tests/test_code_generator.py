@@ -7,7 +7,7 @@ import pytest
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, UserPromptPart
 from pydantic_ai.models.test import TestModel
 
-from mindcraft_brain.codegen.code_generator import (
+from brain.codegen.code_generator import (
     CODING_SYSTEM_TEMPLATE,
     MAX_ATTEMPTS,
     MAX_NO_CODE,
@@ -15,8 +15,8 @@ from mindcraft_brain.codegen.code_generator import (
     _extract_code_block,
     _sanitize_code,
 )
-from mindcraft_brain.models.protocol import CodeExecutionResult
-from mindcraft_brain.models.state import (
+from brain.models.protocol import CodeExecutionResult
+from brain.models.state import (
     ActionState,
     AgentFullState,
     Equipment,

@@ -12,11 +12,11 @@ from typing import TYPE_CHECKING, Any, Callable, Coroutine
 
 from pydantic_ai import Tool
 
-from mindcraft_brain.tools.commands import ALL_COMMANDS, CommandDef
-from mindcraft_brain.tools.tool_builder import ExecuteFn, build_tools, filter_commands
+from brain.tools.commands import ALL_COMMANDS, CommandDef
+from brain.tools.tool_builder import ExecuteFn, build_tools, filter_commands
 
 if TYPE_CHECKING:
-    from mindcraft_brain.agent.minecraft_agent import MinecraftAgent
+    from brain.agent.minecraft_agent import MinecraftAgent
 
 logger = logging.getLogger(__name__)
 

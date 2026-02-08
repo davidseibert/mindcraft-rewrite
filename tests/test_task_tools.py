@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from mindcraft_brain.tools.commands import ALL_COMMANDS
-from mindcraft_brain.executor.task_tools import (
+from brain.tools.commands import ALL_COMMANDS
+from brain.executor.task_tools import (
     TASK_TOOL_SETS,
     build_all_task_tool_sets,
     build_task_tools,

@@ -16,13 +16,13 @@ from pydantic_ai import Agent
 from pydantic_ai.messages import ModelResponse
 from pydantic_ai.usage import UsageLimits
 
-from mindcraft_brain.executor.task_tools import TASK_TOOL_SETS, build_all_task_tool_sets
-from mindcraft_brain.tools.tool_builder import ExecuteFn
+from brain.executor.task_tools import TASK_TOOL_SETS, build_all_task_tool_sets
+from brain.tools.tool_builder import ExecuteFn
 
 if TYPE_CHECKING:
     from pydantic_ai import Tool
 
-    from mindcraft_brain.bridge.client import MindcraftBridge
+    from brain.bridge.client import MindcraftBridge
 
 logger = logging.getLogger(__name__)
 

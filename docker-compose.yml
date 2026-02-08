@@ -1,6 +1,6 @@
 services:
-  mindcraft:
-    build: server
+  body:
+    build: body
     environment:
       MINECRAFT_HOST: world
       MINECRAFT_PORT: 25565

@@ -13,13 +13,13 @@ from typing import TYPE_CHECKING
 from pydantic_ai import Agent
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, UserPromptPart
 
-from mindcraft_brain.models.protocol import CodeExecutionResult
-from mindcraft_brain.prompt.renderer import render_system_prompt
+from brain.models.protocol import CodeExecutionResult
+from brain.prompt.renderer import render_system_prompt
 
 if TYPE_CHECKING:
-    from mindcraft_brain.bridge.client import MindcraftBridge
-    from mindcraft_brain.embeddings.skill_library import SkillLibrary
-    from mindcraft_brain.models.state import AgentFullState
+    from brain.bridge.client import MindcraftBridge
+    from brain.embeddings.skill_library import SkillLibrary
+    from brain.models.state import AgentFullState
 
 logger = logging.getLogger(__name__)
 

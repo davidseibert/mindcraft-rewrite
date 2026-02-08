@@ -13,11 +13,11 @@ from typing import Any
 from pydantic_ai import Embedder
 from pydantic_evals import set_eval_attribute
 
-from mindcraft_brain.agent.minecraft_agent import MinecraftAgent
-from mindcraft_brain.bridge.client import MindcraftBridge
-from mindcraft_brain.embeddings.skill_library import SkillLibrary
-from mindcraft_brain.evals.task_eval import TaskInputs, TaskOutput
-from mindcraft_brain.evals.world_setup import reset_world, setup_task
+from brain.agent.minecraft_agent import MinecraftAgent
+from brain.bridge.client import MindcraftBridge
+from brain.embeddings.skill_library import SkillLibrary
+from brain.evals.task_eval import TaskInputs, TaskOutput
+from brain.evals.world_setup import reset_world, setup_task
 
 logger = logging.getLogger(__name__)
 

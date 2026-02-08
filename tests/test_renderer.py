@@ -2,7 +2,7 @@
 
 import pytest
 
-from mindcraft_brain.models.state import (
+from brain.models.state import (
     ActionState,
     AgentFullState,
     Equipment,
@@ -13,7 +13,7 @@ from mindcraft_brain.models.state import (
     Position,
     SurroundingsState,
 )
-from mindcraft_brain.prompt.renderer import (
+from brain.prompt.renderer import (
     format_entities,
     format_inventory,
     format_nearby_blocks,

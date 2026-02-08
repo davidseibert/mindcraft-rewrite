@@ -1,5 +1,5 @@
 [project]
-name = "mindcraft-brain"
+name = "brain"
 version = "0.1.0"
 description = "Python brain for Mindcraft - PydanticAI-powered LLM agent"
 requires-python = ">=3.11"

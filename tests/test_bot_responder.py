@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from mindcraft_brain.conversation.bot_responder import (
+from brain.conversation.bot_responder import (
     BOT_RESPONDER_TEMPLATE,
     should_respond_to_bot,
 )
@@ -27,7 +27,7 @@ async def test_should_respond_returns_true():
     mock_result = AsyncMock()
     mock_result.output = "respond"
 
-    with patch("mindcraft_brain.conversation.bot_responder.Agent") as MockAgent:
+    with patch("brain.conversation.bot_responder.Agent") as MockAgent:
         mock_agent_instance = MockAgent.return_value
         mock_agent_instance.run = AsyncMock(return_value=mock_result)
 
@@ -43,7 +43,7 @@ async def test_should_respond_returns_false():
     mock_result = AsyncMock()
     mock_result.output = "ignore"
 
-    with patch("mindcraft_brain.conversation.bot_responder.Agent") as MockAgent:
+    with patch("brain.conversation.bot_responder.Agent") as MockAgent:
         mock_agent_instance = MockAgent.return_value
         mock_agent_instance.run = AsyncMock(return_value=mock_result)
 
@@ -59,7 +59,7 @@ async def test_should_respond_strips_and_lowercases():
     mock_result = AsyncMock()
     mock_result.output = "  Respond  \n"
 
-    with patch("mindcraft_brain.conversation.bot_responder.Agent") as MockAgent:
+    with patch("brain.conversation.bot_responder.Agent") as MockAgent:
         mock_agent_instance = MockAgent.return_value
         mock_agent_instance.run = AsyncMock(return_value=mock_result)
 
@@ -72,7 +72,7 @@ async def test_should_respond_strips_and_lowercases():
 @pytest.mark.asyncio
 async def test_should_respond_defaults_true_on_error():
     """On LLM error, defaults to True (respond)."""
-    with patch("mindcraft_brain.conversation.bot_responder.Agent") as MockAgent:
+    with patch("brain.conversation.bot_responder.Agent") as MockAgent:
         mock_agent_instance = MockAgent.return_value
         mock_agent_instance.run = AsyncMock(side_effect=Exception("API error"))
 

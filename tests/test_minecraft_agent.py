@@ -7,13 +7,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from pydantic_ai.models.test import TestModel
 
-from mindcraft_brain.agent.minecraft_agent import (
+from brain.agent.minecraft_agent import (
     TOOL_USE_SYSTEM_TEMPLATE,
     MinecraftAgent,
     _run_used_tools,
 )
-from mindcraft_brain.history.conversation import ConversationHistory, messages_to_chat_dicts
-from mindcraft_brain.models.state import (
+from brain.history.conversation import ConversationHistory, messages_to_chat_dicts
+from brain.models.state import (
     ActionState,
     AgentFullState,
     Equipment,
@@ -24,8 +24,8 @@ from mindcraft_brain.models.state import (
     Position,
     SurroundingsState,
 )
-from mindcraft_brain.tools.commands import ALL_COMMANDS
-from mindcraft_brain.tools.focus import (
+from brain.tools.commands import ALL_COMMANDS
+from brain.tools.focus import (
     DEFAULT_FOCUS,
     FOCUS_AREAS,
     build_all_focused_tool_sets,
@@ -113,7 +113,7 @@ def _make_agent(mock_bridge, tmp_bots_dir=None, **kwargs):
     # Code generation
     agent.code_generator = None
     if kwargs.get("allow_insecure_coding"):
-        from mindcraft_brain.codegen.code_generator import CodeGenerator
+        from brain.codegen.code_generator import CodeGenerator
         agent.code_generator = CodeGenerator(
             bridge=mock_bridge, model="test", agent_name=agent.agent_name,
             skill_library=agent.skill_library,
@@ -142,7 +142,7 @@ def _make_agent(mock_bridge, tmp_bots_dir=None, **kwargs):
         agent.agent_name, TEST_MODEL, bots_dir
     )
 
-    from mindcraft_brain.history.memory_bank import MemoryBank
+    from brain.history.memory_bank import MemoryBank
     agent.memory_bank = MemoryBank()
 
     agent._command_lock = asyncio.Lock()
@@ -154,7 +154,7 @@ def _make_agent(mock_bridge, tmp_bots_dir=None, **kwargs):
     agent._deadline = None
 
     # ConversationManager
-    from mindcraft_brain.conversation.manager import ConversationManager
+    from brain.conversation.manager import ConversationManager
     agent.convo_manager = ConversationManager(
         bridge=mock_bridge,
         agent_name=agent.agent_name,

@@ -16,7 +16,7 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models.test import TestModel
 
-from mindcraft_brain.history.conversation import (
+from brain.history.conversation import (
     ConversationHistory,
     MemoryFile,
     chat_dicts_to_messages,

@@ -7,7 +7,7 @@ regardless of whether it was rendered by JS or Python.
 
 from __future__ import annotations
 
-from mindcraft_brain.models.state import AgentFullState
+from brain.models.state import AgentFullState
 
 
 def format_stats(state: AgentFullState) -> str:

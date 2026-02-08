@@ -13,7 +13,7 @@ from pathlib import Path
 
 from pydantic_ai import Embedder
 
-from mindcraft_brain.embeddings.similarity import cosine_similarity, word_overlap_score
+from brain.embeddings.similarity import cosine_similarity, word_overlap_score
 
 logger = logging.getLogger(__name__)
 

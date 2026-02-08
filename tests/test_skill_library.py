@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from mindcraft_brain.embeddings.skill_library import (
+from brain.embeddings.skill_library import (
     ALWAYS_SHOW_SKILLS,
     HEADER,
     SkillLibrary,
