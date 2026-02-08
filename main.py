@@ -179,9 +179,9 @@ async def _brain(
 
 @app.command()
 def brain(
-    profile: Annotated[Optional[str], typer.Option(
+    profile: Annotated[str, typer.Option(
         help="Path to profile JSON (creates/destroys agent automatically)",
-    )] = None,
+    )] = "andy.json",
     model: Annotated[str, typer.Option(help="PydanticAI model string")] = "gateway/openai:gpt-4.1-nano",
     temperature: Annotated[Optional[float], typer.Option(help="Model temperature")] = None,
     max_tokens: Annotated[Optional[int], typer.Option(help="Max tokens per response")] = None,
@@ -269,7 +269,7 @@ def setup(
             await bridge.wait_for_agent_in_game(agent_name)
 
             logger.info("Resetting world via %s...", agent_name)
-            await reset_world(bridge, [agent_name], wait=False)
+            await reset_world(bridge, [], cmd_agent=agent_name, wait=False)
 
             if task_file:
                 with open(task_file) as f:
