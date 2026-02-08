@@ -84,12 +84,7 @@ def mock_bridge():
     return bridge
 
 
-@pytest.fixture
-def tmp_bots_dir(tmp_path):
-    return str(tmp_path / "bots")
-
-
-def _make_agent(mock_bridge, tmp_bots_dir=None, **kwargs):
+def _make_agent(mock_bridge, **kwargs):
     """Create a MinecraftAgent using TestModel to avoid API key issues."""
     agent = MinecraftAgent.__new__(MinecraftAgent)
     agent.bridge = mock_bridge
@@ -137,10 +132,7 @@ def _make_agent(mock_bridge, tmp_bots_dir=None, **kwargs):
     from pydantic_ai import Agent
     agent.agent = Agent(TEST_MODEL)
 
-    bots_dir = tmp_bots_dir or "./bots"
-    agent.conversation = ConversationHistory(
-        agent.agent_name, TEST_MODEL, bots_dir
-    )
+    agent.conversation = ConversationHistory(agent.agent_name, TEST_MODEL)
 
     from brain.history.memory_bank import MemoryBank
     agent.memory_bank = MemoryBank()

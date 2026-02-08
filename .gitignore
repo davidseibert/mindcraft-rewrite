@@ -4,9 +4,6 @@ body/node_modules/
 body/package-lock.json
 code_records/
 scratch.js
-bots/**/action-code/**
-bots/**/
-bots/
 keys.json
 tmp/
 wandb/

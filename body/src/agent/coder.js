@@ -13,11 +13,11 @@ export class Coder {
         this.code_template = '';
         this.code_lint_template = '';
 
-        readFile('./bots/execTemplate.js', 'utf8', (err, data) => {
+        readFile('./src/agent/execTemplate.js', 'utf8', (err, data) => {
             if (err) throw err;
             this.code_template = data;
         });
-        readFile('./bots/lintTemplate.js', 'utf8', (err, data) => {
+        readFile('./src/agent/lintTemplate.js', 'utf8', (err, data) => {
             if (err) throw err;
             this.code_lint_template = data;
         });

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 
 import pytest
 from pydantic_ai.messages import (
@@ -18,7 +17,6 @@ from pydantic_ai.models.test import TestModel
 
 from brain.history.conversation import (
     ConversationHistory,
-    MemoryFile,
     chat_dicts_to_messages,
     messages_to_chat_dicts,
     stringify_turns,
@@ -28,12 +26,11 @@ TEST_MODEL = TestModel()
 
 
 @pytest.fixture
-def conv(tmp_path):
+def conv():
     """ConversationHistory with small max_messages for testing summarization."""
     return ConversationHistory(
         agent_name="andy",
         model=TEST_MODEL,
-        bots_dir=str(tmp_path / "bots"),
         max_messages=8,
     )
 
@@ -154,63 +151,6 @@ async def test_update_from_result(conv):
     await conv.update_from_result(new_msgs)
     # Should have triggered summarization (4 >= max_messages=4)
     assert len(conv.messages) < 4
-
-
-# ------------------------------------------------------------------
-# Persistence
-# ------------------------------------------------------------------
-
-
-def test_save_load_roundtrip(conv, tmp_path):
-    """Save then load, verify memory + turns survive."""
-    conv.memory = "I like diamonds"
-    conv.messages = [
-        ModelRequest(parts=[UserPromptPart(content="steve: hello")]),
-        ModelResponse(parts=[TextPart(content="hi there")]),
-    ]
-    conv.save()
-
-    conv2 = ConversationHistory(
-        agent_name="andy",
-        model=TEST_MODEL,
-        bots_dir=str(tmp_path / "bots"),
-    )
-    data = conv2.load()
-    assert data is not None
-    assert data.memory == "I like diamonds"
-    assert len(data.turns) == 2
-    assert conv2.memory == "I like diamonds"
-    assert len(conv2.messages) == 2
-
-
-def test_save_format_backward_compatible(conv, tmp_path):
-    """Read raw JSON after save, verify keys match JS format."""
-    conv.memory = "test memory"
-    conv.messages = [
-        ModelRequest(parts=[UserPromptPart(content="steve: hi")]),
-    ]
-    conv.save(self_prompting_state=1, self_prompt="build a house")
-
-    with open(conv._memory_fp) as f:
-        raw = json.load(f)
-
-    assert set(raw.keys()) == {
-        "memory",
-        "turns",
-        "self_prompting_state",
-        "self_prompt",
-        "taskStart",
-        "last_sender",
-    }
-    assert raw["memory"] == "test memory"
-    assert raw["self_prompting_state"] == 1
-    assert raw["self_prompt"] == "build a house"
-
-
-def test_load_nonexistent_file(conv):
-    """Returns None when memory.json doesn't exist."""
-    result = conv.load()
-    assert result is None
 
 
 def test_clear(conv):

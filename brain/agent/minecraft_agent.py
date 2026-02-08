@@ -83,7 +83,6 @@ class MinecraftAgent:
         model: str,
         agent_name: str,
         blocked_commands: list[str] | None = None,
-        bots_dir: str = "./bots",
         initial_focus: str = DEFAULT_FOCUS,
         skill_library: SkillLibrary | None = None,
         allow_insecure_coding: bool = False,
@@ -177,7 +176,7 @@ class MinecraftAgent:
             return data
 
         # Conversation history with summarization and persistence
-        self.conversation = ConversationHistory(agent_name, model, bots_dir)
+        self.conversation = ConversationHistory(agent_name, model)
 
         # Place memory
         self.memory_bank = MemoryBank()
@@ -281,7 +280,6 @@ class MinecraftAgent:
             await self.route_response(source, output)
 
         # Persist to disk
-        self.conversation.save()
 
         return output
 
@@ -590,7 +588,6 @@ class MinecraftAgent:
             )
 
         await self.conversation.update_from_result(result.all_messages())
-        self.conversation.save()
         return result.output or ""
 
     def _make_conversation_tools(self) -> list[Tool]:

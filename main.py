@@ -74,8 +74,6 @@ async def _brain(
     model_settings: ModelSettings | None,
     server_url: str,
     agent_name: str,
-    bots_dir: str,
-    load_mem: bool,
     initial_focus: str,
     embedding_model: str,
     allow_insecure_coding: bool,
@@ -113,7 +111,6 @@ async def _brain(
         bridge,
         model,
         agent_name,
-        bots_dir=bots_dir,
         initial_focus=initial_focus,
         skill_library=skill_library,
         allow_insecure_coding=allow_insecure_coding,
@@ -123,17 +120,6 @@ async def _brain(
         allow_vision=allow_vision,
         model_settings=model_settings,
     )
-
-    if load_mem:
-        data = mc_agent.conversation.load()
-        if data:
-            logger.info(
-                "Loaded memory (%d chars, %d turns)",
-                len(data.memory),
-                len(data.turns),
-            )
-        else:
-            logger.info("No existing memory file found.")
 
     # Init skill library (embeddings) in parallel with waiting for state
     logger.info("Waiting for initial state from JS...")
@@ -198,8 +184,6 @@ def brain(
     top_p: Annotated[Optional[float], typer.Option(help="Top-p (nucleus sampling)")] = None,
     server: Annotated[str, typer.Option(help="MindServer URL")] = "http://localhost:8080",
     agent_name: Annotated[str, typer.Option(help="Bot name (overridden by profile)")] = "andy",
-    bots_dir: Annotated[str, typer.Option(help="Path to bots directory")] = "./bots",
-    load_mem: Annotated[bool, typer.Option(help="Load memory from bots/<name>/memory.json")] = False,
     focus: Annotated[str, typer.Option(help="Initial focus area")] = "gather",
     embedding_model: Annotated[str, typer.Option(help="Embedding model for skill library")] = "openai:text-embedding-3-small",
     allow_coding: Annotated[bool, typer.Option(help="Enable newAction code generation")] = True,
@@ -218,8 +202,6 @@ def brain(
                 model_settings=model_settings,
                 server_url=server,
                 agent_name=agent_name,
-                bots_dir=bots_dir,
-                load_mem=load_mem,
                 initial_focus=focus,
                 embedding_model=embedding_model,
                 allow_insecure_coding=allow_coding,

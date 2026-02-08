@@ -1,4 +1,4 @@
-"""Conversation history with summarization and persistence.
+"""Conversation history with in-memory summarization.
 
 Ports the JS ``History`` class (src/agent/history.js) to Python,
 using PydanticAI ``ModelMessage`` as the native message format.
@@ -8,11 +8,8 @@ from __future__ import annotations
 
 import json
 import logging
-import os
-from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel
 from pydantic_ai import Agent
 from pydantic_ai.messages import (
     ModelMessage,
@@ -46,38 +43,21 @@ SAVING_MEMORY_PROMPT = (
 )
 
 
-class MemoryFile(BaseModel):
-    """Schema for ``memory.json`` on disk — backward-compatible with JS."""
-
-    memory: str = ""
-    turns: list[dict[str, str]] = []
-    self_prompting_state: int = 0
-    self_prompt: str | None = None
-    taskStart: int | None = None
-    last_sender: str | None = None
-
-
 class ConversationHistory:
-    """Manages conversation messages, memory summarization, and persistence."""
+    """Manages conversation messages and in-memory summarization."""
 
     def __init__(
         self,
         agent_name: str,
         model: Any,
-        bots_dir: str = "./bots",
         max_messages: int = DEFAULT_MAX_MESSAGES,
     ) -> None:
         self.agent_name = agent_name
         self.model = model
-        self.bots_dir = bots_dir
         self.max_messages = max_messages
 
         self.messages: list[ModelMessage] = []
         self.memory: str = ""
-
-        self._memory_fp = os.path.join(bots_dir, agent_name, "memory.json")
-        self._histories_dir = os.path.join(bots_dir, agent_name, "histories")
-        self._full_history_fp: str | None = None
 
         # Lightweight summarization agent (no tools).
         self._summary_agent = Agent(model)
@@ -130,7 +110,6 @@ class ConversationHistory:
             chunk.append(self.messages.pop(0))
 
         await self._summarize_memories(chunk)
-        self._append_full_history(chunk)
 
     async def _summarize_memories(self, chunk: list[ModelMessage]) -> None:
         """Call a no-tools LLM to summarize the chunk into memory."""
@@ -159,64 +138,6 @@ class ConversationHistory:
             logger.info("Memory updated (%d chars)", len(self.memory))
         except Exception:
             logger.exception("Failed to summarize memories")
-
-    def _append_full_history(self, chunk: list[ModelMessage]) -> None:
-        """Append chunk to timestamped full-history JSON file."""
-        os.makedirs(self._histories_dir, exist_ok=True)
-
-        if self._full_history_fp is None:
-            ts = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-            self._full_history_fp = os.path.join(self._histories_dir, f"{ts}.json")
-            with open(self._full_history_fp, "w") as f:
-                json.dump([], f)
-
-        turns = messages_to_chat_dicts(chunk)
-        try:
-            with open(self._full_history_fp, "r") as f:
-                full_history = json.load(f)
-            full_history.extend(turns)
-            with open(self._full_history_fp, "w") as f:
-                json.dump(full_history, f, indent=4)
-        except Exception:
-            logger.exception("Error writing full history")
-
-    # ------------------------------------------------------------------
-    # Persistence
-    # ------------------------------------------------------------------
-
-    def save(
-        self,
-        self_prompting_state: int = 0,
-        self_prompt: str | None = None,
-        task_start: int | None = None,
-        last_sender: str | None = None,
-    ) -> None:
-        """Write ``memory.json`` in backward-compatible JS format."""
-        os.makedirs(os.path.dirname(self._memory_fp), exist_ok=True)
-        data = MemoryFile(
-            memory=self.memory,
-            turns=messages_to_chat_dicts(self.messages),
-            self_prompting_state=self_prompting_state,
-            self_prompt=self_prompt,
-            taskStart=task_start,
-            last_sender=last_sender,
-        )
-        with open(self._memory_fp, "w") as f:
-            f.write(data.model_dump_json(indent=2))
-        logger.info("Saved memory to %s", self._memory_fp)
-
-    def load(self) -> MemoryFile | None:
-        """Read ``memory.json``. Returns ``None`` if the file doesn't exist."""
-        if not os.path.exists(self._memory_fp):
-            logger.info("No memory file found at %s", self._memory_fp)
-            return None
-        with open(self._memory_fp, "r") as f:
-            raw = json.load(f)
-        data = MemoryFile(**raw)
-        self.memory = data.memory
-        self.messages = chat_dicts_to_messages(data.turns)
-        logger.info("Loaded memory (%d chars, %d turns)", len(self.memory), len(data.turns))
-        return data
 
     def clear(self) -> None:
         """Reset messages and memory."""
