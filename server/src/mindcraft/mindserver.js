@@ -429,13 +429,6 @@ export function createMindServer(host_public = false, port = 8080) {
         });
 
         // Agent → Brain: self-prompter control
-        socket.on('brain-self-prompt-start', (data) => {
-            const brain = brain_connections[data.agent_name];
-            if (brain) {
-                brain.socket.emit('brain-self-prompt-start', data);
-            }
-        });
-
         socket.on('brain-self-prompt-pause', (data) => {
             const brain = brain_connections[data.agent_name];
             if (brain) {

@@ -1,5 +1,4 @@
 import * as skills from '../library/skills.js';
-import { serverProxy } from '../mindserver_proxy.js';
 
 
 function runAsAction (actionFn, resume = false, timeout = -1) {
@@ -26,16 +25,6 @@ function runAsAction (actionFn, resume = false, timeout = -1) {
 
 export const actionsList = [
     {
-        name: '!newAction',
-        description: 'Perform new and unknown custom behaviors that are not available as a command.', 
-        params: {
-            'prompt': { type: 'string', description: 'A natural language prompt to guide code generation. Make a detailed step-by-step plan.' }
-        },
-        perform: async function(agent, prompt) {
-            return "newAction is handled by the Python brain.";
-        }
-    },
-    {
         name: '!stop',
         description: 'Force stop all actions and commands that are currently executing.',
         perform: async function (agent) {
@@ -43,10 +32,7 @@ export const actionsList = [
             agent.clearBotLogs();
             agent.actions.cancelResume();
             agent.bot.emit('idle');
-            let msg = 'Agent stopped.';
-            if (agent._selfPromptActive)
-                msg += ' Self-prompting still active.';
-            return msg;
+            return 'Agent stopped.';
         }
     },
     {
@@ -63,14 +49,6 @@ export const actionsList = [
         description: 'Restart the agent process.',
         perform: async function (agent) {
             agent.cleanKill();
-        }
-    },
-    {
-        name: '!clearChat',
-        description: 'Clear the chat history.',
-        perform: async function (agent) {
-            agent.history.clear();
-            return agent.name + "'s chat history was cleared, starting new conversation from scratch.";
         }
     },
     {
@@ -140,29 +118,6 @@ export const actionsList = [
         params: {'distance': { type: 'float', description: 'The distance to move away.', domain: [0, Infinity] }},
         perform: runAsAction(async (agent, distance) => {
             await skills.moveAway(agent.bot, distance);
-        })
-    },
-    {
-        name: '!rememberHere',
-        description: 'Save the current location with a given name.',
-        params: {'name': { type: 'string', description: 'The name to remember the location as.' }},
-        perform: async function (agent, name) {
-            const pos = agent.bot.entity.position;
-            agent.memory_bank.rememberPlace(name, pos.x, pos.y, pos.z);
-            return `Location saved as "${name}".`;
-        }
-    },
-    {
-        name: '!goToRememberedPlace',
-        description: 'Go to a saved location.',
-        params: {'name': { type: 'string', description: 'The name of the location to go to.' }},
-        perform: runAsAction(async (agent, name) => {
-            const pos = agent.memory_bank.recallPlace(name);
-            if (!pos) {
-            skills.log(agent.bot, `No location named "${name}" saved.`);
-            return;
-            }
-            await skills.goToPosition(agent.bot, pos[0], pos[1], pos[2], 1);
         })
     },
     {
@@ -346,28 +301,6 @@ export const actionsList = [
         }
     },
     {
-        name: '!goal',
-        description: 'Set a goal prompt to endlessly work towards with continuous self-prompting.',
-        params: {
-            'selfPrompt': { type: 'string', description: 'The goal prompt.' },
-        },
-        perform: async function (agent, prompt) {
-            agent._selfPromptActive = true;
-            agent._selfPromptPrompt = prompt;
-            serverProxy.sendBrainSelfPromptStart(agent.name, prompt);
-        }
-    },
-    {
-        name: '!endGoal',
-        description: 'Call when you have accomplished your goal. It will stop self-prompting and the current action. ',
-        perform: async function (agent) {
-            agent._selfPromptActive = false;
-            await agent.actions.stop();
-            serverProxy.sendBrainSelfPromptStop(agent.name);
-            return 'Self-prompting stopped.';
-        }
-    },
-    {
         name: '!showVillagerTrades',
         description: 'Show trades of a specified villager.',
         params: {'id': { type: 'int', description: 'The id number of the villager that you want to trade with.' }},
@@ -386,70 +319,6 @@ export const actionsList = [
         perform: runAsAction(async (agent, id, index, count) => {
             await skills.tradeWithVillager(agent.bot, id, index, count);
         })
-    },
-    {
-        name: '!startConversation',
-        description: 'Start a conversation with a bot. (FOR OTHER BOTS ONLY)',
-        params: {
-            'player_name': { type: 'string', description: 'The name of the player to send the message to.' },
-            'message': { type: 'string', description: 'The message to send.' },
-        },
-        perform: async function (agent, player_name, message) {
-            if (!agent._isOtherAgent(player_name))
-                return player_name + ' is not a bot, cannot start conversation.';
-            // Conversation management is handled by Python brain
-            return 'Conversation started with ' + player_name + '.';
-        }
-    },
-    {
-        name: '!endConversation',
-        description: 'End the conversation with the given bot. (FOR OTHER BOTS ONLY)',
-        params: {
-            'player_name': { type: 'string', description: 'The name of the player to end the conversation with.' }
-        },
-        perform: async function (agent, player_name) {
-            // Conversation management is handled by Python brain
-            return `Conversation with ${player_name} ended.`;
-        }
-    },
-    {
-        name: '!lookAtPlayer',
-        description: 'Look at a player or look in the same direction as the player.',
-        params: {
-            'player_name': { type: 'string', description: 'Name of the target player' },
-            'direction': {
-                type: 'string',
-                description: 'How to look ("at": look at the player, "with": look in the same direction as the player)',
-            }
-        },
-        perform: async function(agent, player_name, direction) {
-            if (direction !== 'at' && direction !== 'with') {
-                return "Invalid direction. Use 'at' or 'with'.";
-            }
-            let result = "";
-            const actionFn = async () => {
-                result = await agent.vision_interpreter.lookAtPlayer(player_name, direction);
-            };
-            await agent.actions.runAction('action:lookAtPlayer', actionFn);
-            return result;
-        }
-    },
-    {
-        name: '!lookAtPosition',
-        description: 'Look at specified coordinates.',
-        params: {
-            'x': { type: 'int', description: 'x coordinate' },
-            'y': { type: 'int', description: 'y coordinate' },
-            'z': { type: 'int', description: 'z coordinate' }
-        },
-        perform: async function(agent, x, y, z) {
-            let result = "";
-            const actionFn = async () => {
-                result = await agent.vision_interpreter.lookAtPosition(x, y, z);
-            };
-            await agent.actions.runAction('action:lookAtPosition', actionFn);
-            return result;
-        }
     },
     {
         name: '!digDown',

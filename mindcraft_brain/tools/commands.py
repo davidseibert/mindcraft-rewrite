@@ -1,6 +1,8 @@
 """Static registry of all Minecraft commands.
 
-Ported from src/agent/commands/actions.js (41 actions) and queries.js (14 queries).
+Ported from src/agent/commands/actions.js and queries.js.
+Only contains commands that go through the JS bridge; Python-native tools
+(memory, goal, clearChat, vision, conversation, etc.) are defined in minecraft_agent.py.
 Pure data — no dependencies on PydanticAI or the bridge.
 """
 
@@ -27,21 +29,13 @@ class CommandDef:
 
 
 # ---------------------------------------------------------------------------
-# Actions (41) — ported from src/agent/commands/actions.js
+# Actions — JS bridge commands (pure mineflayer)
 # ---------------------------------------------------------------------------
 
 ACTIONS: list[CommandDef] = [
-    CommandDef(
-        "newAction",
-        "Perform new and unknown custom behaviors that are not available as a command.",
-        True,
-        {"prompt": ParamDef("str", "A natural language prompt to guide code generation. Make a detailed step-by-step plan.")},
-        category="control",
-    ),
     CommandDef("stop", "Force stop all actions and commands that are currently executing.", True, category="core"),
     CommandDef("stfu", "Stop all chatting and self prompting, but continue current action.", True, category="control"),
     CommandDef("restart", "Restart the agent process.", True, category="control"),
-    CommandDef("clearChat", "Clear the chat history.", True, category="control"),
     CommandDef(
         "goToPlayer",
         "Go to the given player.",
@@ -99,20 +93,6 @@ ACTIONS: list[CommandDef] = [
         "Move away from the current location in any direction by a given distance.",
         True,
         {"distance": ParamDef("float", "The distance to move away.")},
-        category="gather",
-    ),
-    CommandDef(
-        "rememberHere",
-        "Save the current location with a given name.",
-        True,
-        {"name": ParamDef("str", "The name to remember the location as.")},
-        category="gather",
-    ),
-    CommandDef(
-        "goToRememberedPlace",
-        "Go to a saved location.",
-        True,
-        {"name": ParamDef("str", "The name of the location to go to.")},
         category="gather",
     ),
     CommandDef(
@@ -242,19 +222,6 @@ ACTIONS: list[CommandDef] = [
         category="control",
     ),
     CommandDef(
-        "goal",
-        "Set a goal prompt to endlessly work towards with continuous self-prompting.",
-        True,
-        {"selfPrompt": ParamDef("str", "The goal prompt.")},
-        category="control",
-    ),
-    CommandDef(
-        "endGoal",
-        "Call when you have accomplished your goal. It will stop self-prompting and the current action. ",
-        True,
-        category="core",
-    ),
-    CommandDef(
         "showVillagerTrades",
         "Show trades of a specified villager.",
         True,
@@ -271,44 +238,6 @@ ACTIONS: list[CommandDef] = [
             "count": ParamDef("int", "How many times that trade should be executed."),
         },
         category="manage",
-    ),
-    CommandDef(
-        "startConversation",
-        "Start a conversation with a bot. (FOR OTHER BOTS ONLY)",
-        True,
-        {
-            "player_name": ParamDef("str", "The name of the player to send the message to."),
-            "message": ParamDef("str", "The message to send."),
-        },
-        category="converse",
-    ),
-    CommandDef(
-        "endConversation",
-        "End the conversation with the given bot. (FOR OTHER BOTS ONLY)",
-        True,
-        {"player_name": ParamDef("str", "The name of the player to end the conversation with.")},
-        category="converse",
-    ),
-    CommandDef(
-        "lookAtPlayer",
-        "Look at a player or look in the same direction as the player.",
-        True,
-        {
-            "player_name": ParamDef("str", "Name of the target player"),
-            "direction": ParamDef("str", "How to look (\"at\": look at the player, \"with\": look in the same direction as the player)"),
-        },
-        category="converse",
-    ),
-    CommandDef(
-        "lookAtPosition",
-        "Look at specified coordinates.",
-        True,
-        {
-            "x": ParamDef("int", "x coordinate"),
-            "y": ParamDef("int", "y coordinate"),
-            "z": ParamDef("int", "z coordinate"),
-        },
-        category="build",
     ),
     CommandDef(
         "digDown",
@@ -331,7 +260,7 @@ ACTIONS: list[CommandDef] = [
 ]
 
 # ---------------------------------------------------------------------------
-# Queries (14) — ported from src/agent/commands/queries.js
+# Queries — JS bridge commands
 # ---------------------------------------------------------------------------
 
 QUERIES: list[CommandDef] = [
@@ -341,7 +270,6 @@ QUERIES: list[CommandDef] = [
     CommandDef("craftable", "Get the craftable items with the bot's inventory.", False, category="core"),
     CommandDef("entities", "Get the nearby players and entities.", False, category="core"),
     CommandDef("modes", "Get all available modes and their docs and see which are on/off.", False, category="control"),
-    CommandDef("savedPlaces", "List all saved locations.", False, category="gather"),
     CommandDef(
         "getCraftingPlan",
         "Provides a comprehensive crafting plan for a specified item. This includes a breakdown of required ingredients, the exact quantities needed, and an analysis of missing ingredients or extra items needed based on the bot's current inventory.",

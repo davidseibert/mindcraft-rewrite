@@ -151,13 +151,6 @@ class MindcraftBridge:
                 logger.warning("Received brain-vision-capture-result for unknown id: %s", request_id)
 
         # Self-prompter control from JS
-        @self.sio.on("brain-self-prompt-start")
-        async def on_brain_self_prompt_start(data: dict[str, Any]):
-            if self._self_prompt_handler:
-                await self._self_prompt_handler(
-                    data.get("agent_name", ""), "start", data.get("prompt")
-                )
-
         @self.sio.on("brain-self-prompt-pause")
         async def on_brain_self_prompt_pause(data: dict[str, Any]):
             if self._self_prompt_handler:

@@ -83,11 +83,6 @@ class MindServerProxy {
             this._brainConnected = data.connected;
             this._brainMode = data.connected ? (data.mode || 'prompt') : null;
             console.log(`Brain status: ${data.connected ? 'connected' : 'disconnected'} (mode=${this._brainMode})`);
-            // If brain just connected in agentic/agent mode and self-prompter is active, forward to Python
-            if (data.connected && (this._brainMode === 'agentic' || this._brainMode === 'agent') && this.agent?._selfPromptActive) {
-                console.log('Forwarding active self-prompter to Python brain');
-                this.sendBrainSelfPromptStart(this.agent.name, this.agent._selfPromptPrompt);
-            }
         });
 
         this.socket.on('get-full-state', (callback) => {
@@ -337,10 +332,6 @@ class MindServerProxy {
                 behavior_log: behaviorLog,
             });
         });
-    }
-
-    sendBrainSelfPromptStart(agentName, prompt) {
-        this.socket.emit('brain-self-prompt-start', { agent_name: agentName, prompt });
     }
 
     sendBrainSelfPromptPause(agentName) {

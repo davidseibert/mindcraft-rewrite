@@ -5,7 +5,6 @@ import { initModes } from './modes.js';
 import { initBot } from '../utils/mcdata.js';
 import { blacklistCommands } from './commands/index.js';
 import { ActionManager } from './action_manager.js';
-import { MemoryBank } from './memory_bank.js';
 import { addBrowserViewer } from './vision/browser_viewer.js';
 import { serverProxy, sendOutputToServer } from './mindserver_proxy.js';
 import settings from './settings.js';
@@ -33,9 +32,6 @@ export class Agent {
         }
 
         this.coder = new Coder(this);
-        this.memory_bank = new MemoryBank();
-        this._selfPromptActive = false;
-        this._selfPromptPrompt = '';
 
         let taskStart = Date.now();
         this.task = new Task(this, settings.task, taskStart);
@@ -206,10 +202,7 @@ export class Agent {
 
     shutUp() {
         this.shut_up = true;
-        if (this._selfPromptActive) {
-            this._selfPromptActive = false;
-            serverProxy.sendBrainSelfPromptStop(this.name);
-        }
+        serverProxy.sendBrainSelfPromptStop(this.name);
     }
 
     async handleMessage(source, message) {
@@ -330,13 +323,12 @@ export class Agent {
             if (jsonMsg.translate && jsonMsg.translate.startsWith('death') && message.startsWith(this.name)) {
                 console.log('Agent died: ', message);
                 let death_pos = this.bot.entity.position;
-                this.memory_bank.rememberPlace('last_death_position', death_pos.x, death_pos.y, death_pos.z);
                 let death_pos_text = null;
                 if (death_pos) {
-                    death_pos_text = `x: ${death_pos.x.toFixed(2)}, y: ${death_pos.y.toFixed(2)}, z: ${death_pos.x.toFixed(2)}`;
+                    death_pos_text = `x: ${death_pos.x.toFixed(2)}, y: ${death_pos.y.toFixed(2)}, z: ${death_pos.z.toFixed(2)}`;
                 }
                 let dimention = this.bot.game.dimension;
-                this.handleMessage('system', `You died at position ${death_pos_text || "unknown"} in the ${dimention} dimension with the final message: '${message}'. Your place of death is saved as 'last_death_position' if you want to return. Previous actions were stopped and you have respawned.`);
+                this.handleMessage('system', `You died at position ${death_pos_text || "unknown"} in the ${dimention} dimension with the final message: '${message}'. Previous actions were stopped and you have respawned.`);
             }
         });
         this.bot.on('idle', () => {

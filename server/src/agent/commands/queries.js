@@ -218,13 +218,6 @@ export const queryList = [
         }
     },
     {
-        name: '!savedPlaces',
-        description: 'List all saved locations.',
-        perform: async function (agent) {
-            return "Saved place names: " + agent.memory_bank.getKeys();
-        }
-    }, 
-    {
         name: '!checkBlueprintLevel',
         description: 'Check if the level is complete and what blocks still need to be placed for the blueprint',
         params: {

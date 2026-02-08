@@ -163,9 +163,7 @@ async def _brain(
     async def self_prompt_control(
         agent: str, action: str, prompt: str | None
     ) -> None:
-        if action == "start" and prompt:
-            await mc_agent.start_self_prompting(prompt)
-        elif action in ("pause", "stop"):
+        if action in ("pause", "stop"):
             await mc_agent.stop_self_prompting()
 
     bridge.set_self_prompt_handler(self_prompt_control)

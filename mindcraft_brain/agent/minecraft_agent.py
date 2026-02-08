@@ -98,11 +98,9 @@ class MinecraftAgent:
         self.model = model
         self.skill_library = skill_library
 
-        # Filter out commands handled as Python-native tools
-        _python_native = {"newAction", "startConversation", "endConversation", "endGoal"}
-        if allow_vision:
-            _python_native.update({"lookAtPlayer", "lookAtPosition"})
-        commands_for_tools = [cmd for cmd in ALL_COMMANDS if cmd.name not in _python_native]
+        # All Python-native tools are built directly — they never go through the
+        # JS bridge and have been removed from ALL_COMMANDS.
+        commands_for_tools = list(ALL_COMMANDS)
 
         # Focus-based tool selection
         self._current_focus: str = initial_focus
@@ -138,6 +136,15 @@ class MinecraftAgent:
             # where lookAt commands are always in the full command list).
             for focus_name in self._focused_tools:
                 self._focused_tools[focus_name] = self._focused_tools[focus_name] + vision_tools
+
+        # Memory tools — Python-native, no bridge round-trip
+        memory_tools = self._make_memory_tools()
+        self._focused_tools["gather"] = self._focused_tools["gather"] + memory_tools
+
+        # Goal + clearChat tools — Python-native, no bridge round-trip
+        goal_tool = self._make_goal_tool()
+        clear_chat_tool = self._make_clear_chat_tool()
+        self._focused_tools["control"] = self._focused_tools["control"] + [goal_tool, clear_chat_tool]
 
         # Wiki search — pure Python, no bridge round-trip needed
         wiki_tool = self._make_search_wiki_tool()
@@ -660,6 +667,131 @@ class MinecraftAgent:
             function=end_goal,
             name="endGoal",
             description="Call when you have accomplished your goal. Stops self-prompting and the current action.",
+            json_schema=schema,
+        )
+
+    def _make_memory_tools(self) -> list[Tool]:
+        """Build native Python tools for rememberHere, goToRememberedPlace, savedPlaces."""
+
+        async def remember_here(name: str) -> str:
+            """Save the current location with a given name."""
+            state = self.bridge.agent_states.get(self.agent_name)
+            if not state or not state.gameplay or not state.gameplay.position:
+                return "Cannot save location — position not available."
+            pos = state.gameplay.position
+            self.memory_bank.remember_place(name, pos.x, pos.y, pos.z)
+            return f'Location saved as "{name}".'
+
+        async def go_to_remembered_place(name: str) -> str:
+            """Go to a saved location."""
+            pos = self.memory_bank.recall_place(name)
+            if not pos:
+                return f'No location named "{name}" saved.'
+            return await self._execute_command(
+                "goToCoordinates", {"x": pos[0], "y": pos[1], "z": pos[2], "closeness": 1}
+            ) or f'Going to "{name}".'
+
+        async def saved_places() -> str:
+            """List all saved locations."""
+            keys = self.memory_bank.get_keys()
+            if not keys:
+                return "No saved places."
+            return "Saved place names: " + ", ".join(keys)
+
+        remember_schema = {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "description": "The name to remember the location as.",
+                },
+            },
+            "required": ["name"],
+            "additionalProperties": False,
+        }
+        goto_schema = {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "description": "The name of the location to go to.",
+                },
+            },
+            "required": ["name"],
+            "additionalProperties": False,
+        }
+        saved_schema = {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        }
+
+        return [
+            Tool.from_schema(
+                function=remember_here,
+                name="rememberHere",
+                description="Save the current location with a given name.",
+                json_schema=remember_schema,
+            ),
+            Tool.from_schema(
+                function=go_to_remembered_place,
+                name="goToRememberedPlace",
+                description="Go to a saved location.",
+                json_schema=goto_schema,
+            ),
+            Tool.from_schema(
+                function=saved_places,
+                name="savedPlaces",
+                description="List all saved locations.",
+                json_schema=saved_schema,
+            ),
+        ]
+
+    def _make_goal_tool(self) -> Tool:
+        """Build native ``goal`` tool that starts the Python self-prompt loop."""
+
+        async def goal(selfPrompt: str) -> str:
+            """Set a goal prompt to endlessly work towards with continuous self-prompting."""
+            await self.start_self_prompting(selfPrompt)
+            return f"Goal set: {selfPrompt}. Self-prompting started."
+
+        schema = {
+            "type": "object",
+            "properties": {
+                "selfPrompt": {
+                    "type": "string",
+                    "description": "The goal prompt.",
+                },
+            },
+            "required": ["selfPrompt"],
+            "additionalProperties": False,
+        }
+
+        return Tool.from_schema(
+            function=goal,
+            name="goal",
+            description="Set a goal prompt to endlessly work towards with continuous self-prompting.",
+            json_schema=schema,
+        )
+
+    def _make_clear_chat_tool(self) -> Tool:
+        """Build native ``clearChat`` tool that clears Python conversation history."""
+
+        async def clear_chat() -> str:
+            """Clear the chat history."""
+            self.conversation.clear()
+            return f"{self.agent_name}'s chat history was cleared, starting new conversation from scratch."
+
+        schema = {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        }
+
+        return Tool.from_schema(
+            function=clear_chat,
+            name="clearChat",
+            description="Clear the chat history.",
             json_schema=schema,
         )
 

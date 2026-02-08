@@ -81,9 +81,9 @@ def test_filter_empty():
 
 
 def test_filter_blocks_specific():
-    result = filter_commands(ALL_COMMANDS, ["newAction", "stop"])
+    result = filter_commands(ALL_COMMANDS, ["attack", "stop"])
     names = {cmd.name for cmd in result}
-    assert "newAction" not in names
+    assert "attack" not in names
     assert "stop" not in names
     assert len(result) == len(ALL_COMMANDS) - 2
 

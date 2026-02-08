@@ -100,9 +100,8 @@ def _make_agent(mock_bridge, tmp_bots_dir=None, **kwargs):
     blocked = kwargs.get("blocked_commands")
     initial_focus = kwargs.get("initial_focus", DEFAULT_FOCUS)
 
-    # Filter commands handled natively in Python (matches real __init__)
-    _python_native = {"newAction", "startConversation", "endConversation", "endGoal"}
-    commands_for_tools = [cmd for cmd in ALL_COMMANDS if cmd.name not in _python_native]
+    # All Python-native tools removed from ALL_COMMANDS — no filtering needed
+    commands_for_tools = list(ALL_COMMANDS)
 
     # Build focus-based tools
     agent._current_focus = initial_focus
@@ -121,6 +120,15 @@ def _make_agent(mock_bridge, tmp_bots_dir=None, **kwargs):
         )
         new_action_tool = agent._make_new_action_tool()
         agent._focused_tools["control"] = agent._focused_tools["control"] + [new_action_tool]
+
+    # Memory tools — Python-native, added to gather focus
+    memory_tools = agent._make_memory_tools()
+    agent._focused_tools["gather"] = agent._focused_tools["gather"] + memory_tools
+
+    # Goal + clearChat tools — Python-native, added to control focus
+    goal_tool = agent._make_goal_tool()
+    clear_chat_tool = agent._make_clear_chat_tool()
+    agent._focused_tools["control"] = agent._focused_tools["control"] + [goal_tool, clear_chat_tool]
 
     # Wiki search — native Python tool added to craft focus
     wiki_tool = agent._make_search_wiki_tool()
@@ -199,13 +207,12 @@ def test_agent_get_current_tools_includes_set_focus(mock_bridge):
 
 
 def test_agent_get_current_tools_count(mock_bridge):
-    """_get_current_tools returns focus tools + setFocus + endGoal."""
+    """_get_current_tools returns focus tools + native tools + setFocus + endGoal."""
     agent = _make_agent(mock_bridge)
     tools = agent._get_current_tools()
-    # get_tools_for_focus includes endGoal in core, but it's filtered out of
-    # JS-forwarded tools and re-added as a native tool alongside setFocus.
-    # So: (focus_count - 1 for endGoal) + 2 for setFocus + endGoal = focus_count + 1
-    expected_count = len(get_tools_for_focus(DEFAULT_FOCUS)) + 1
+    # For "gather" focus: command tools from focus + 3 memory native tools
+    # + setFocus + endGoal = focus_commands + 5
+    expected_count = len(get_tools_for_focus(DEFAULT_FOCUS)) + 5
     assert len(tools) == expected_count
 
 

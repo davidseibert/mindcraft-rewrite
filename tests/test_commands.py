@@ -10,11 +10,11 @@ from mindcraft_brain.tools.commands import (
 
 
 def test_action_count():
-    assert len(ACTIONS) == 41
+    assert len(ACTIONS) == 31
 
 
 def test_query_count():
-    assert len(QUERIES) == 8
+    assert len(QUERIES) == 7
 
 
 def test_all_commands_is_union():
@@ -60,17 +60,16 @@ def test_param_types_are_valid():
 def test_known_actions_present():
     names = {cmd.name for cmd in ACTIONS}
     expected = {
-        "newAction", "stop", "stfu", "restart", "clearChat",
+        "stop", "stfu", "restart",
         "goToPlayer", "followPlayer", "goToCoordinates",
         "searchForBlock", "searchForEntity", "moveAway",
-        "rememberHere", "goToRememberedPlace", "givePlayer",
+        "givePlayer",
         "consume", "equip", "putInChest", "takeFromChest",
         "viewChest", "discard", "collectBlocks", "craftRecipe",
         "smeltItem", "clearFurnace", "placeHere", "attack",
-        "attackPlayer", "goToBed", "stay", "setMode", "goal",
-        "endGoal", "showVillagerTrades", "tradeWithVillager",
-        "startConversation", "endConversation", "lookAtPlayer",
-        "lookAtPosition", "digDown", "goToSurface", "useOn",
+        "attackPlayer", "goToBed", "stay", "setMode",
+        "showVillagerTrades", "tradeWithVillager",
+        "digDown", "goToSurface", "useOn",
     }
     assert names == expected, f"Missing: {expected - names}, Extra: {names - expected}"
 
@@ -79,7 +78,7 @@ def test_known_queries_present():
     names = {cmd.name for cmd in QUERIES}
     expected = {
         "stats", "inventory", "nearbyBlocks", "craftable",
-        "entities", "modes", "savedPlaces",
+        "entities", "modes",
         "getCraftingPlan",
     }
     assert names == expected, f"Missing: {expected - names}, Extra: {names - expected}"

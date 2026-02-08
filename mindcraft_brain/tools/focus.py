@@ -37,8 +37,6 @@ CORE_COMMANDS: list[str] = [
     "stop",
     "searchForBlock",
     "searchForEntity",
-    # Meta
-    "endGoal",
 ]
 
 # ---------------------------------------------------------------------------
@@ -55,9 +53,6 @@ FOCUS_AREAS: dict[str, list[str]] = {
         "equip",
         "moveAway",
         "attack",
-        "rememberHere",
-        "goToRememberedPlace",
-        "savedPlaces",
     ],
     "craft": [
         "craftRecipe",
@@ -71,7 +66,6 @@ FOCUS_AREAS: dict[str, list[str]] = {
         "useOn",
         "collectBlocks",
         "digDown",
-        "lookAtPosition",
     ],
     "combat": [
         "attack",
@@ -94,21 +88,13 @@ FOCUS_AREAS: dict[str, list[str]] = {
         "goToBed",
         "followPlayer",
     ],
-    "converse": [
-        "startConversation",
-        "endConversation",
-        "lookAtPlayer",
-        "lookAtPosition",
-    ],
+    "converse": [],
     "control": [
         "setMode",
         "modes",
         "stay",
         "stfu",
         "restart",
-        "clearChat",
-        "goal",
-        # newAction is handled as a custom tool by MinecraftAgent when coding is enabled
     ],
 }
 
