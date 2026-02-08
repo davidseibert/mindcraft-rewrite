@@ -25,7 +25,8 @@ from pydantic_ai.settings import ModelSettings
 
 from mindcraft_brain.agent.minecraft_agent import MinecraftAgent
 from mindcraft_brain.bridge.client import MindcraftBridge
-from mindcraft_brain.embeddings.service import EmbeddingService
+from pydantic_ai import Embedder
+
 from mindcraft_brain.embeddings.skill_library import SkillLibrary
 from mindcraft_brain.evals.world_setup import reset_world, setup_task
 from mindcraft_brain.models.protocol import BrainHandleMessage
@@ -78,9 +79,9 @@ async def _brain(
     logger.info("Waiting for agent %s to be in game...", agent_name)
     await bridge.wait_for_agent_in_game(agent_name)
 
-    # Set up embedding service + skill library
-    embedding_svc = EmbeddingService(model=embedding_model)
-    skill_library = SkillLibrary(embedding_service=embedding_svc)
+    # Set up embedder + skill library
+    embedder = Embedder(embedding_model)
+    skill_library = SkillLibrary(embedder=embedder)
 
     mc_agent = MinecraftAgent(
         bridge,
@@ -163,7 +164,7 @@ async def _brain(
         await bridge.disconnect()
 
 
-DEFAULT_MODEL = "gateway/openai:gpt-4o-mini"
+DEFAULT_MODEL = "ollama:qwen3:4b"
 
 @app.command()
 def brain(
@@ -176,7 +177,7 @@ def brain(
     bots_dir: Annotated[str, typer.Option(help="Path to bots directory")] = "./bots",
     load_mem: Annotated[bool, typer.Option(help="Load memory from bots/<name>/memory.json")] = False,
     focus: Annotated[str, typer.Option(help="Initial focus area")] = "gather",
-    embedding_model: Annotated[str, typer.Option(help="Embedding model for skill library")] = "text-embedding-3-small",
+    embedding_model: Annotated[str, typer.Option(help="Embedding model for skill library")] = "ollama:embeddinggemma",
     allow_coding: Annotated[bool, typer.Option(help="Enable newAction code generation")] = True,
     code_timeout: Annotated[float, typer.Option(help="Code execution timeout in minutes (-1=default)")] = -1,
     relevant_docs: Annotated[int, typer.Option(help="Number of relevant skill docs for coding")] = 5,
@@ -295,6 +296,7 @@ async def _run(
     use_executor: bool,
     allow_insecure_coding: bool,
     allow_vision: bool,
+    embedding_model: str = "ollama:embeddinggemma",
 ) -> list[dict[str, Any]]:
     """Run the task for N iterations, reusing the same bot."""
     from mindcraft_brain.evals.runner import get_inventory
@@ -333,8 +335,8 @@ async def _run(
         await bridge.register_as_brain(agent_name, mode="agent")
 
         # Init shared resources once
-        embedding_svc = EmbeddingService()
-        skill_library = SkillLibrary(embedding_service=embedding_svc)
+        embedder = Embedder(embedding_model)
+        skill_library = SkillLibrary(embedder=embedder)
         await asyncio.gather(skill_library.init(), bridge.wait_for_state())
 
         for i in range(iterations):
@@ -409,6 +411,7 @@ def run(
     use_executor: Annotated[bool, typer.Option(help="Use deterministic task executor")] = True,
     allow_coding: Annotated[bool, typer.Option(help="Allow code generation (newAction)")] = True,
     allow_vision: Annotated[bool, typer.Option(help="Enable vision tools")] = False,
+    embedding_model: Annotated[str, typer.Option(help="Embedding model for skill library")] = "ollama:embeddinggemma",
 ) -> None:
     """Reset world, set up task, and run the agent N times."""
     ms_kwargs: dict[str, Any] = {}
@@ -434,6 +437,7 @@ def run(
             use_executor=use_executor,
             allow_insecure_coding=allow_coding,
             allow_vision=allow_vision,
+            embedding_model=embedding_model,
         )
     )
 
@@ -458,6 +462,7 @@ def eval_cmd(
     agent_name: Annotated[str, typer.Option(help="Base agent name")] = "andy",
     server: Annotated[str, typer.Option(help="MindServer URL")] = "http://localhost:8080",
     allow_vision: Annotated[bool, typer.Option(help="Enable vision tools")] = False,
+    embedding_model: Annotated[str, typer.Option(help="Embedding model for skill library")] = "ollama:embeddinggemma",
 ) -> None:
     """Run task evaluations from a JSON dataset."""
     from mindcraft_brain.evals.runner import run_single_task
@@ -469,7 +474,9 @@ def eval_cmd(
 
         async def task(inputs: TaskInputs) -> TaskOutput:
             return await run_single_task(
-                inputs, model, agent_name, server, allow_vision=allow_vision,
+                inputs, model, agent_name, server,
+                allow_vision=allow_vision,
+                embedding_model=embedding_model,
             )
 
         report = await dataset.evaluate(

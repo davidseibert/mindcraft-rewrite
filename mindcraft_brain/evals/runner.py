@@ -10,11 +10,11 @@ import asyncio
 import logging
 from typing import Any
 
+from pydantic_ai import Embedder
 from pydantic_evals import set_eval_attribute
 
 from mindcraft_brain.agent.minecraft_agent import MinecraftAgent
 from mindcraft_brain.bridge.client import MindcraftBridge
-from mindcraft_brain.embeddings.service import EmbeddingService
 from mindcraft_brain.embeddings.skill_library import SkillLibrary
 from mindcraft_brain.evals.task_eval import TaskInputs, TaskOutput
 from mindcraft_brain.evals.world_setup import reset_world, setup_task
@@ -38,6 +38,7 @@ async def run_single_task(
     agent_name: str,
     server_url: str,
     allow_vision: bool = False,
+    embedding_model: str = "ollama:embeddinggemma",
 ) -> TaskOutput:
     """Run a single task (single or multi-agent) and return the output."""
     set_eval_attribute("model", model)
@@ -91,8 +92,8 @@ async def run_single_task(
             })
 
         # --- Execution phase ---
-        embedding_svc = EmbeddingService()
-        skill_library = SkillLibrary(embedding_service=embedding_svc)
+        embedder = Embedder(embedding_model)
+        skill_library = SkillLibrary(embedder=embedder)
 
         await asyncio.gather(
             skill_library.init(),

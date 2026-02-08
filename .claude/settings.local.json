@@ -18,7 +18,8 @@
       "WebFetch(domain:dspy.ai)",
       "WebFetch(domain:cdn.openai.com)",
       "WebFetch(domain:arxiv.org)",
-      "Bash(nvidia-smi:*)"
+      "Bash(nvidia-smi:*)",
+      "WebFetch(domain:ollama.com)"
     ]
   }
 }

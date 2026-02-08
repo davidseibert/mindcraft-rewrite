@@ -56,20 +56,22 @@ def docs_file(tmp_path) -> Path:
     return p
 
 
-def _make_embedding_service(embeddings: list[list[float]] | None = None):
-    """Create a mock EmbeddingService."""
-    svc = MagicMock()
-    svc.is_available = embeddings is not None
+def _make_embedder(embeddings: list[list[float]] | None = None):
+    """Create a mock Embedder."""
+    if embeddings is None:
+        return None
 
-    if embeddings is not None:
-        svc.embed_batch = AsyncMock(return_value=embeddings)
-        # embed returns a vector that's most similar to the first doc
-        svc.embed = AsyncMock(return_value=embeddings[0] if embeddings else [])
-    else:
-        svc.embed_batch = AsyncMock(side_effect=RuntimeError("unavailable"))
-        svc.embed = AsyncMock(side_effect=RuntimeError("unavailable"))
+    embedder = MagicMock()
 
-    return svc
+    doc_result = MagicMock()
+    doc_result.embeddings = embeddings
+    embedder.embed_documents = AsyncMock(return_value=doc_result)
+
+    query_result = MagicMock()
+    query_result.embeddings = [embeddings[0] if embeddings else []]
+    embedder.embed_query = AsyncMock(return_value=query_result)
+
+    return embedder
 
 
 # --- init ---
@@ -85,19 +87,18 @@ async def test_init_loads_docs(docs_file):
 @pytest.mark.asyncio
 async def test_init_embeds_docs(docs_file):
     embeddings = [[float(i)] * 3 for i in range(len(SAMPLE_DOCS))]
-    svc = _make_embedding_service(embeddings)
-    lib = SkillLibrary(embedding_service=svc, skill_docs_path=docs_file)
+    embedder = _make_embedder(embeddings)
+    lib = SkillLibrary(embedder=embedder, skill_docs_path=docs_file)
     await lib.init()
     assert lib._embeddings == embeddings
-    svc.embed_batch.assert_called_once()
+    embedder.embed_documents.assert_called_once()
 
 
 @pytest.mark.asyncio
 async def test_init_fallback_on_embed_failure(docs_file):
-    svc = MagicMock()
-    svc.is_available = True
-    svc.embed_batch = AsyncMock(side_effect=RuntimeError("API error"))
-    lib = SkillLibrary(embedding_service=svc, skill_docs_path=docs_file)
+    embedder = MagicMock()
+    embedder.embed_documents = AsyncMock(side_effect=RuntimeError("API error"))
+    lib = SkillLibrary(embedder=embedder, skill_docs_path=docs_file)
     await lib.init()
     assert lib._embeddings is None  # Fell back gracefully
     assert len(lib._docs) == len(SAMPLE_DOCS)
@@ -125,11 +126,13 @@ async def test_get_relevant_with_embeddings(docs_file):
         [0.0, 1.0, 0.0],  # attackNearest
         [0.0, 0.0, 1.0],  # getPosition
     ]
-    svc = _make_embedding_service(embeddings)
+    embedder = _make_embedder(embeddings)
     # Query embedding is same as doc 0 → doc 0 has highest similarity
-    svc.embed = AsyncMock(return_value=[1.0, 0.0, 0.0])
+    query_result = MagicMock()
+    query_result.embeddings = [[1.0, 0.0, 0.0]]
+    embedder.embed_query = AsyncMock(return_value=query_result)
 
-    lib = SkillLibrary(embedding_service=svc, skill_docs_path=docs_file, select_num=2)
+    lib = SkillLibrary(embedder=embedder, skill_docs_path=docs_file, select_num=2)
     await lib.init()
 
     result = await lib.get_relevant("craft a recipe")
@@ -212,12 +215,12 @@ async def test_output_format_has_header(docs_file):
 async def test_get_relevant_embedding_query_fails_gracefully(docs_file):
     """If embed() fails at query time, falls back to word overlap."""
     embeddings = [[float(i)] * 3 for i in range(len(SAMPLE_DOCS))]
-    svc = _make_embedding_service(embeddings)
-    lib = SkillLibrary(embedding_service=svc, skill_docs_path=docs_file, select_num=2)
+    embedder = _make_embedder(embeddings)
+    lib = SkillLibrary(embedder=embedder, skill_docs_path=docs_file, select_num=2)
     await lib.init()
 
-    # Now make embed() fail at query time
-    svc.embed = AsyncMock(side_effect=RuntimeError("API down"))
+    # Now make embed_query() fail at query time
+    embedder.embed_query = AsyncMock(side_effect=RuntimeError("API down"))
 
     result = await lib.get_relevant("attack mob")
     # Should still work via fallback

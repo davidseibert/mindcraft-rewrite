@@ -10,12 +10,10 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING
+
+from pydantic_ai import Embedder
 
 from mindcraft_brain.embeddings.similarity import cosine_similarity, word_overlap_score
-
-if TYPE_CHECKING:
-    from mindcraft_brain.embeddings.service import EmbeddingService
 
 logger = logging.getLogger(__name__)
 
@@ -38,11 +36,11 @@ class SkillLibrary:
 
     def __init__(
         self,
-        embedding_service: EmbeddingService | None = None,
+        embedder: Embedder | None = None,
         skill_docs_path: str | Path = DEFAULT_SKILL_DOCS_PATH,
         select_num: int = DEFAULT_SELECT_NUM,
     ) -> None:
-        self._embedding_service = embedding_service
+        self._embedder = embedder
         self._skill_docs_path = Path(skill_docs_path)
         self.select_num = select_num
 
@@ -55,16 +53,17 @@ class SkillLibrary:
         self._docs = self._load_docs()
         logger.info("Loaded %d skill docs from %s", len(self._docs), self._skill_docs_path)
 
-        if self._embedding_service and self._embedding_service.is_available:
+        if self._embedder is not None:
             try:
                 summaries = [d["summary"] for d in self._docs]
-                self._embeddings = await self._embedding_service.embed_batch(summaries)
+                result = await self._embedder.embed_documents(summaries)
+                self._embeddings = [list(emb) for emb in result.embeddings]
                 logger.info("Embedded %d skill docs", len(self._embeddings))
             except Exception:
                 logger.warning("Failed to embed skill docs, falling back to word overlap", exc_info=True)
                 self._embeddings = None
         else:
-            logger.info("No embedding service — using word overlap fallback")
+            logger.info("No embedder — using word overlap fallback")
 
     def _load_docs(self) -> list[dict]:
         """Load skill_docs.json from disk."""
@@ -113,9 +112,10 @@ class SkillLibrary:
 
     async def _score_docs(self, query: str) -> list[tuple[int, float]]:
         """Score all docs against the query. Returns (index, score) pairs."""
-        if self._embeddings is not None and self._embedding_service:
+        if self._embeddings is not None and self._embedder is not None:
             try:
-                query_embedding = await self._embedding_service.embed(query)
+                result = await self._embedder.embed_query(query)
+                query_embedding = list(result.embeddings[0])
                 return [
                     (i, cosine_similarity(query_embedding, emb))
                     for i, emb in enumerate(self._embeddings)

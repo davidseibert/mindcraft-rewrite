@@ -45,5 +45,28 @@ services:
     volumes:
       - world-data:/data
 
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        ollama serve &
+        until ollama list >/dev/null 2>&1; do sleep 0.5; done
+        ollama pull qwen3:4b
+        ollama pull embeddinggemma
+        wait
+
 volumes:
   world-data:
+  ollama-data:
