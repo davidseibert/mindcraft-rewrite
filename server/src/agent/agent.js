@@ -3,7 +3,7 @@ import { Coder } from './coder.js';
 import { VisionInterpreter } from './vision/vision_interpreter.js';
 import { initModes } from './modes.js';
 import { initBot } from '../utils/mcdata.js';
-import { containsCommand, commandExists, executeCommand, truncCommandMessage, isAction, blacklistCommands, getCommandList } from './commands/index.js';
+import { containsCommand, commandExists, executeCommand, blacklistCommands } from './commands/index.js';
 import { ActionManager } from './action_manager.js';
 import { MemoryBank } from './memory_bank.js';
 import { SelfPrompter } from './self_prompter.js';
@@ -231,18 +231,9 @@ export class Agent {
             return false;
         }
 
-        let used_command = false;
-        if (max_responses === null) {
-            max_responses = settings.max_commands === -1 ? Infinity : settings.max_commands;
-        }
-        if (max_responses === -1) {
-            max_responses = Infinity;
-        }
-
-        const self_prompt = source === 'system' || source === this.name;
-        const from_other_bot = this._isOtherAgent(source);
-
-        if (!self_prompt && !from_other_bot) { // from user, check for forced commands
+        // Forced command fast-path — only for direct user input
+        const isUserInput = source !== 'system' && source !== this.name && !this._isOtherAgent(source);
+        if (isUserInput) {
             const user_command_name = containsCommand(message);
             if (user_command_name) {
                 if (!commandExists(user_command_name)) {
@@ -260,12 +251,7 @@ export class Agent {
             }
         }
 
-        if (from_other_bot)
-            this.last_sender = source;
-
         console.log('received message from', source, ':', message);
-
-        const checkInterrupt = () => this.self_prompter.shouldInterrupt(self_prompt) || this.shut_up;
 
         let behavior_log = this.bot.modes.flushBehaviorLog().trim();
         if (behavior_log.length > 0) {
@@ -273,7 +259,6 @@ export class Agent {
             if (behavior_log.length > MAX_LOG) {
                 behavior_log = '...' + behavior_log.substring(behavior_log.length - MAX_LOG);
             }
-            behavior_log = 'Recent behaviors log: \n' + behavior_log;
         }
 
         // Delegate to Python brain if in agentic mode or agent mode
@@ -281,20 +266,8 @@ export class Agent {
         if (serverProxy.hasBrainConnected() && (brainMode === 'agentic' || brainMode === 'agent')) {
             try {
                 const requestId = randomUUID();
-                const history = this.history.getHistory();
-                const handleSettings = {
-                    max_commands: settings.max_commands,
-                    show_command_syntax: settings.show_command_syntax || 'full',
-                };
-                const commandList = getCommandList();
-                const blockedCommands = this.blocked_actions || [];
-
-                if (!self_prompt && this.self_prompter.isActive())
-                    max_responses = 1;
-
                 const result = await serverProxy.sendBrainHandleMessage(
-                    this.name, requestId, source, message,
-                    max_responses, history, behavior_log, handleSettings, commandList, blockedCommands
+                    this.name, requestId, source, message, behavior_log
                 );
                 return result.used_command;
             } catch (error) {

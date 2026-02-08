@@ -12,6 +12,7 @@ dependencies = [
     "logfire[openai]>=4.22.0",
     "openai>=1.0",
     "typer>=0.21.1",
+    "beautifulsoup4>=4.12",
 ]
 
 [build-system]

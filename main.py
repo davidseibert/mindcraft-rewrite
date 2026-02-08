@@ -121,7 +121,7 @@ async def _brain(
     # Register event handlers
     async def handle_message(msg: BrainHandleMessage) -> None:
         try:
-            await mc_agent.handle_message(msg.source, msg.message)
+            await mc_agent.handle_message(msg.source, msg.message, msg.behavior_log)
         finally:
             await bridge.send_handle_message_done(msg.agent_name, msg.id, True)
 

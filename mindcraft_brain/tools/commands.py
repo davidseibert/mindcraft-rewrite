@@ -352,13 +352,6 @@ QUERIES: list[CommandDef] = [
         },
         category="craft",
     ),
-    CommandDef(
-        "searchWiki",
-        "Search the Minecraft Wiki for the given query.",
-        False,
-        {"query": ParamDef("str", "The query to search for.")},
-        category="craft",
-    ),
     CommandDef("help", "Lists all available commands and their descriptions.", False, category="core"),
 ]
 

@@ -65,7 +65,6 @@ FOCUS_AREAS: dict[str, list[str]] = {
         "smeltItem",
         "clearFurnace",
         "getCraftingPlan",
-        "searchWiki",
         "placeHere",
     ],
     "build": [

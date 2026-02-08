@@ -14,7 +14,8 @@
       "Bash(git -C \"C:\\\\Users\\\\david\\\\Documents\\\\CursorProjects\\\\mindcraft-rewrite\" log --oneline -20)",
       "Bash(git rm:*)",
       "Bash(docker compose exec:*)",
-      "Bash(docker compose:*)"
+      "Bash(docker compose:*)",
+      "WebFetch(domain:dspy.ai)"
     ]
   }
 }

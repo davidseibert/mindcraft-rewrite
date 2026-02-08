@@ -14,7 +14,7 @@ def test_action_count():
 
 
 def test_query_count():
-    assert len(QUERIES) == 10
+    assert len(QUERIES) == 9
 
 
 def test_all_commands_is_union():
@@ -80,7 +80,7 @@ def test_known_queries_present():
     expected = {
         "stats", "inventory", "nearbyBlocks", "craftable",
         "entities", "modes", "savedPlaces",
-        "getCraftingPlan", "searchWiki", "help",
+        "getCraftingPlan", "help",
     }
     assert names == expected, f"Missing: {expected - names}, Extra: {names - expected}"
 

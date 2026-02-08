@@ -122,6 +122,10 @@ def _make_agent(mock_bridge, tmp_bots_dir=None, **kwargs):
         new_action_tool = agent._make_new_action_tool()
         agent._focused_tools["control"] = agent._focused_tools["control"] + [new_action_tool]
 
+    # Wiki search — native Python tool added to craft focus
+    wiki_tool = agent._make_search_wiki_tool()
+    agent._focused_tools["craft"] = agent._focused_tools["craft"] + [wiki_tool]
+
     from pydantic_ai import Agent
     agent.agent = Agent(TEST_MODEL)
 

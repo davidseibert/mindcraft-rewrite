@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 from uuid import uuid4
 
 from pydantic_ai import Agent, Tool
@@ -136,6 +137,10 @@ class MinecraftAgent:
             for focus_name in self._focused_tools:
                 self._focused_tools[focus_name] = self._focused_tools[focus_name] + vision_tools
 
+        # Wiki search — pure Python, no bridge round-trip needed
+        wiki_tool = self._make_search_wiki_tool()
+        self._focused_tools["craft"] = self._focused_tools["craft"] + [wiki_tool]
+
         # Create the persistent PydanticAI agent (tools swapped per-run via override)
         self.agent = Agent(model, model_settings=model_settings)
 
@@ -203,9 +208,13 @@ class MinecraftAgent:
             self._end_goal_tool,
         ]
 
-    async def handle_message(self, source: str, message: str) -> str:
+    async def handle_message(self, source: str, message: str, behavior_log: str = "") -> str:
         """Process an incoming message. Routes response via conversation manager or open chat."""
         logger.info("handle_message from %s: %s", source, message[:100])
+
+        # Prepend behavior log so the LLM sees recent mode activity
+        if behavior_log:
+            message = f"Recent behaviors log:\n{behavior_log}\n\n{message}"
 
         self.refresh_system_prompt()
         tools = self._get_current_tools()
@@ -605,6 +614,51 @@ class MinecraftAgent:
             function=end_goal,
             name="endGoal",
             description="Call when you have accomplished your goal. Stops self-prompting and the current action.",
+            json_schema=schema,
+        )
+
+    def _make_search_wiki_tool(self) -> Tool:
+        """Build native ``searchWiki`` tool — fetches from minecraft.wiki in Python."""
+
+        async def search_wiki(query: str) -> str:
+            """Search the Minecraft Wiki for the given query."""
+            import aiohttp
+            from bs4 import BeautifulSoup
+
+            url = f"https://minecraft.wiki/w/{quote(query)}"
+            try:
+                async with aiohttp.ClientSession() as session:
+                    async with session.get(url) as resp:
+                        if resp.status == 404:
+                            return f"{query} was not found on the Minecraft Wiki. Try adjusting your search term."
+                        html = await resp.text()
+            except Exception as exc:
+                return f"Error fetching wiki: {exc}"
+
+            soup = BeautifulSoup(html, "html.parser")
+            parser_output = soup.select_one("div.mw-parser-output")
+            if parser_output is None:
+                return f"No content found for {query} on the Minecraft Wiki."
+            for navbox in parser_output.select("table.navbox"):
+                navbox.decompose()
+            return parser_output.get_text().strip()
+
+        schema = {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "The query to search for.",
+                },
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        }
+
+        return Tool.from_schema(
+            function=search_wiki,
+            name="searchWiki",
+            description="Search the Minecraft Wiki for the given query.",
             json_schema=schema,
         )
 

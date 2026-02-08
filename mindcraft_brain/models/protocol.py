@@ -56,12 +56,7 @@ class BrainHandleMessage(BaseModel):
     agent_name: str
     source: str
     message: str
-    max_responses: int | None = None  # None or -1 means unlimited
-    history: list[ChatMessage]
-    behavior_log: str
-    settings: HandleMessageSettings
-    command_list: list[CommandInfo]
-    blocked_commands: list[str] = []
+    behavior_log: str = ""
 
 
 class BrainHandleMessageDone(BaseModel):

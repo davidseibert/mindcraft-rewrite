@@ -229,13 +229,6 @@ export async function executeCommand(agent, message) {
     }
 }
 
-export function getCommandList() {
-    return commandList.map(cmd => ({
-        name: cmd.name,
-        is_action: actionsList.includes(cmd),
-    }));
-}
-
 export function getCommandDocs(agent) {
     const typeTranslations = {
         //This was added to keep the prompt the same as before type checks were implemented.

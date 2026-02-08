@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto';
 import { setSettings } from './settings.js';
 import settings from './settings.js';
 import { getFullState } from './library/full_state.js';
-import { containsCommand, executeCommand, truncCommandMessage, isAction } from './commands/index.js';
+import { containsCommand, executeCommand, isAction } from './commands/index.js';
 
 // agent's individual connection to the mindserver
 // always connect to localhost
@@ -343,7 +343,7 @@ class MindServerProxy {
         return this._brainMode;
     }
 
-    sendBrainHandleMessage(agentName, requestId, source, message, maxResponses, history, behaviorLog, handleSettings, commandList, blockedCommands = [], timeoutMs = 120000) {
+    sendBrainHandleMessage(agentName, requestId, source, message, behaviorLog, timeoutMs = 120000) {
         return new Promise((resolve, reject) => {
             const timer = setTimeout(() => {
                 this._pendingBrainHandleMessages.delete(requestId);
@@ -357,12 +357,7 @@ class MindServerProxy {
                 agent_name: agentName,
                 source,
                 message,
-                max_responses: maxResponses,
-                history,
                 behavior_log: behaviorLog,
-                settings: handleSettings,
-                command_list: commandList,
-                blocked_commands: blockedCommands,
             });
         });
     }
