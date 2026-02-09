@@ -299,6 +299,7 @@ async def _run(
     target = task["target"]
     needed = task.get("number_of_target", 1)
     timeout = task.get("timeout", 300)
+    request_limit = task.get("request_limit", 20)
 
     try:
         await bridge.connect()
@@ -359,7 +360,7 @@ async def _run(
 
                 try:
                     used_cmd = await asyncio.wait_for(
-                        mc_agent.run_task(goal=task["goal"], timeout=timeout),
+                        mc_agent.run_task(goal=task["goal"], timeout=timeout, request_limit=request_limit),
                         timeout=timeout + 30,
                     )
                 except asyncio.TimeoutError:

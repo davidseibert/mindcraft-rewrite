@@ -16,7 +16,7 @@ import logfire
 from pydantic_ai import Agent, ModelRetry, Tool
 from pydantic_ai.messages import ModelResponse
 from pydantic_ai.settings import ModelSettings
-from pydantic_ai.usage import UsageLimits
+from pydantic_ai.usage import Usage, UsageLimits
 
 from brain.history.conversation import ConversationHistory
 from brain.history.memory_bank import MemoryBank
@@ -29,6 +29,7 @@ from brain.tools.focus import (
     build_all_focused_tool_sets,
     make_set_focus_tool,
 )
+from brain.tools.tool_builder import ToolCallTracker, ToolLoopError
 
 if TYPE_CHECKING:
     from brain.bridge.client import MindcraftBridge
@@ -102,8 +103,10 @@ class MinecraftAgent:
 
         # Focus-based tool selection
         self._current_focus: str = initial_focus
+        self._tool_tracker = ToolCallTracker()
         self._focused_tools = build_all_focused_tool_sets(
-            commands_for_tools, self._execute_command, blocked_commands
+            commands_for_tools, self._execute_command, blocked_commands,
+            tracker=self._tool_tracker,
         )
         self._set_focus_tool = make_set_focus_tool(self)
 
@@ -249,6 +252,7 @@ class MinecraftAgent:
         self.refresh_system_prompt()
         old_focus = self._current_focus
         tools = self._get_current_tools()
+        self._tool_tracker.reset()
         with self.agent.override(tools=tools):
             result = await self.agent.run(
                 message,
@@ -265,6 +269,7 @@ class MinecraftAgent:
             log.info("Focus changed ({old} -> {new}), re-running with new tools", old=old_focus, new=self._current_focus)
             self.refresh_system_prompt()
             tools = self._get_current_tools()
+            self._tool_tracker.reset()
             with self.agent.override(tools=tools):
                 result = await self.agent.run(
                     "Continue with your task using the new tools.",
@@ -289,21 +294,24 @@ class MinecraftAgent:
         else:
             await self.bridge.send_chat_output(self.agent_name, message, source)
 
-    async def run_task(self, goal: str, timeout: float = 300) -> bool:
+    async def run_task(self, goal: str, timeout: float = 300, request_limit: int = 20) -> bool:
         """Run autonomously toward a goal. For evals.
 
         If executor is enabled and the goal matches a known recipe, uses
         the planned executor path. Otherwise falls back to the flat loop.
 
+        Args:
+            request_limit: Total LLM request budget across all steps.
+
         Returns True if the agent used at least one command.
         """
-        with log.span("run_task {goal}", goal=goal, timeout=timeout):
+        with log.span("run_task {goal}", goal=goal, timeout=timeout, request_limit=request_limit):
             if self.executor is not None:
                 planned = await self._try_planned_execution(goal, timeout)
                 if planned is not None:
                     return planned
 
-            return await self._flat_run_task(goal, timeout)
+            return await self._flat_run_task(goal, timeout, request_limit=request_limit)
 
     async def _try_planned_execution(self, goal: str, timeout: float) -> bool | None:
         """Try to execute a goal using the deterministic planner + executor.
@@ -407,8 +415,11 @@ class MinecraftAgent:
                 return target
         return None
 
-    async def _flat_run_task(self, goal: str, timeout: float = 300) -> bool:
+    async def _flat_run_task(self, goal: str, timeout: float = 300, request_limit: int = 20) -> bool:
         """Original flat self-prompt loop for goal pursuit.
+
+        Args:
+            request_limit: Total LLM request budget across all steps.
 
         Returns True if the agent used at least one command.
         """
@@ -420,7 +431,8 @@ class MinecraftAgent:
         last_tools: set[str] = set()
         same_tool_count = 0
         step_num = 0
-
+        cumulative_usage = Usage()
+        usage_limits = UsageLimits(request_limit=request_limit)
         try:
             while self._self_prompt_active:
                 remaining = self._deadline - asyncio.get_event_loop().time()
@@ -439,22 +451,29 @@ class MinecraftAgent:
                     try:
                         self.refresh_system_prompt()
                         tools = self._get_current_tools()
+                        tool_names = sorted(t.name for t in tools if hasattr(t, "name"))
+                        log.info("focus={focus} tools={tools}", focus=self._current_focus, tools=tool_names)
+                        self._tool_tracker.reset()
                         with self.agent.override(tools=tools):
                             result = await asyncio.wait_for(
                                 self.agent.run(
                                     prompt,
                                     message_history=self.conversation.messages,
                                     instructions=self._system_prompt,
-                                    usage_limits=UsageLimits(request_limit=200),
+                                    usage_limits=usage_limits,
+                                    usage=cumulative_usage,
                                 ),
                                 timeout=min(remaining, 120),
                             )
                     except asyncio.TimeoutError:
                         log.warn("Agent run timed out")
                         break
+                    except ToolLoopError as exc:
+                        log.warn("Tool loop detected: {err}, re-prompting", err=exc)
+                        continue
                     except Exception as exc:
                         if "request_limit" in str(exc):
-                            log.warn("Request limit reached: {exc}", exc=exc)
+                            log.warn("Request limit reached ({usage})", usage=cumulative_usage)
                             break
                         raise
 
@@ -554,6 +573,8 @@ class MinecraftAgent:
         last_tools: set[str] = set()
         same_tool_count = 0
         step_num = 0
+        cumulative_usage = Usage()
+        usage_limits = UsageLimits(request_limit=20)
         try:
             with log.span("self_prompt_loop {goal}", goal=self.goal):
                 while self._self_prompt_active and self.goal:
@@ -565,15 +586,28 @@ class MinecraftAgent:
                     )
 
                     with log.span("step {step_num}", step_num=step_num):
-                        self.refresh_system_prompt()
-                        tools = self._get_current_tools()
-                        with self.agent.override(tools=tools):
-                            result = await self.agent.run(
-                                prompt,
-                                message_history=self.conversation.messages,
-                                instructions=self._system_prompt,
-                                usage_limits=UsageLimits(request_limit=200),
-                            )
+                        try:
+                            self.refresh_system_prompt()
+                            tools = self._get_current_tools()
+                            tool_names = sorted(t.name for t in tools if hasattr(t, "name"))
+                            log.info("focus={focus} tools={tools}", focus=self._current_focus, tools=tool_names)
+                            self._tool_tracker.reset()
+                            with self.agent.override(tools=tools):
+                                result = await self.agent.run(
+                                    prompt,
+                                    message_history=self.conversation.messages,
+                                    instructions=self._system_prompt,
+                                    usage_limits=usage_limits,
+                                    usage=cumulative_usage,
+                                )
+                        except ToolLoopError as exc:
+                            log.warn("Tool loop detected: {err}, re-prompting", err=exc)
+                            continue
+                        except Exception as exc:
+                            if "request_limit" in str(exc):
+                                log.warn("Request limit reached ({usage})", usage=cumulative_usage)
+                                break
+                            raise
                         await self.conversation.update_from_result(result.all_messages())
 
                         tool_called = _run_used_tools(result)
@@ -633,6 +667,7 @@ class MinecraftAgent:
 
         self.refresh_system_prompt()
         tools = self._get_current_tools()
+        self._tool_tracker.reset()
         with self.agent.override(tools=tools):
             result = await self.agent.run(
                 message,

@@ -17,6 +17,13 @@ log = logfire.with_tags("tools")
 
 ExecuteFn = Callable[[str, dict[str, Any]], Coroutine[Any, Any, str | None]]
 
+MAX_SAME_TOOL_CALLS = 3
+
+
+class ToolLoopError(Exception):
+    """Raised when the model is stuck calling the same tool repeatedly."""
+    pass
+
 # Mapping from our type strings to JSON Schema types
 _TYPE_MAP: dict[str, str] = {
     "str": "string",
@@ -61,14 +68,43 @@ def filter_commands(
     return [cmd for cmd in commands if cmd.name not in blocked_set]
 
 
+class ToolCallTracker:
+    """Tracks consecutive same-tool calls within a single agent.run()."""
+
+    def __init__(self) -> None:
+        self.last_tool: str | None = None
+        self.consecutive_count: int = 0
+
+    def record(self, tool_name: str) -> None:
+        if tool_name == self.last_tool:
+            self.consecutive_count += 1
+        else:
+            self.last_tool = tool_name
+            self.consecutive_count = 1
+
+    def reset(self) -> None:
+        self.last_tool = None
+        self.consecutive_count = 0
+
+
 def _make_tool_fn(
-    cmd: CommandDef, execute_fn: ExecuteFn
+    cmd: CommandDef, execute_fn: ExecuteFn, tracker: ToolCallTracker | None = None,
 ) -> Callable[..., Coroutine[Any, Any, str]]:
     """Create the async function that PydanticAI will call for this tool."""
     cmd_name = cmd.name
     cmd_params = cmd.params
 
     async def tool_fn(**kwargs: Any) -> str:
+        if tracker:
+            tracker.record(cmd_name)
+            if tracker.consecutive_count > MAX_SAME_TOOL_CALLS:
+                log.warn(
+                    "Tool {tool} called {n} times in a row, ending step",
+                    tool=cmd_name, n=tracker.consecutive_count,
+                )
+                raise ToolLoopError(
+                    f"{cmd_name} called {tracker.consecutive_count} times in a row"
+                )
         # Fill in defaults for optional params the LLM omitted
         for param_name, param_def in cmd_params.items():
             if param_name not in kwargs and param_def.default is not None:
@@ -83,7 +119,8 @@ def _make_tool_fn(
 
 
 def build_tools(
-    commands: list[CommandDef], execute_fn: ExecuteFn
+    commands: list[CommandDef], execute_fn: ExecuteFn,
+    tracker: ToolCallTracker | None = None,
 ) -> list[Tool]:
     """Convert a list of CommandDefs into PydanticAI Tools.
 
@@ -92,7 +129,7 @@ def build_tools(
     """
     tools: list[Tool] = []
     for cmd in commands:
-        fn = _make_tool_fn(cmd, execute_fn)
+        fn = _make_tool_fn(cmd, execute_fn, tracker=tracker)
         schema = build_json_schema(cmd)
 
         tool = Tool.from_schema(

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Callable, Coroutine
 from pydantic_ai import Tool
 
 from brain.tools.commands import ALL_COMMANDS, CommandDef
-from brain.tools.tool_builder import ExecuteFn, build_tools, filter_commands
+from brain.tools.tool_builder import ExecuteFn, ToolCallTracker, build_tools, filter_commands
 
 if TYPE_CHECKING:
     from brain.agent.minecraft_agent import MinecraftAgent
@@ -117,13 +117,14 @@ def build_focused_tools(
     all_commands: list[CommandDef],
     execute_fn: ExecuteFn,
     blocked: list[str] | None = None,
+    tracker: ToolCallTracker | None = None,
 ) -> list[Tool]:
     """Build PydanticAI Tools for core + given focus, minus blocked."""
     wanted_names = set(get_tools_for_focus(focus))
     if blocked:
         wanted_names -= set(blocked)
     wanted = [cmd for cmd in all_commands if cmd.name in wanted_names]
-    return build_tools(wanted, execute_fn)
+    return build_tools(wanted, execute_fn, tracker=tracker)
 
 
 def make_set_focus_tool(agent: MinecraftAgent) -> Tool:
@@ -177,9 +178,10 @@ def build_all_focused_tool_sets(
     all_commands: list[CommandDef],
     execute_fn: ExecuteFn,
     blocked: list[str] | None = None,
+    tracker: ToolCallTracker | None = None,
 ) -> dict[str, list[Tool]]:
     """Pre-build tool lists for every focus area. Returns {focus_name: [Tool, ...]}."""
     return {
-        focus: build_focused_tools(focus, all_commands, execute_fn, blocked)
+        focus: build_focused_tools(focus, all_commands, execute_fn, blocked, tracker=tracker)
         for focus in FOCUS_AREAS
     }

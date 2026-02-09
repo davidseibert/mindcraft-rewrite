@@ -171,7 +171,7 @@ async def run_single_task(
         try:
             results = await asyncio.wait_for(
                 asyncio.gather(*(
-                    mc_agent.run_task(goal=goal, timeout=inputs.timeout)
+                    mc_agent.run_task(goal=goal, timeout=inputs.timeout, request_limit=inputs.request_limit)
                     for mc_agent, goal in zip(minecraft_agents, goals)
                 )),
                 timeout=inputs.timeout + 30,

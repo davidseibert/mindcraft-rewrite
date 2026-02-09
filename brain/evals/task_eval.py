@@ -40,6 +40,7 @@ class TaskInputs(BaseModel):
     initial_inventory: dict[str, Any] = {}
     blocked_actions: list[str] = []
     timeout: float = 300
+    request_limit: int = 20
     task_type: str = "techtree"
     agent_count: int = 1
     agents: list[AgentTaskData] = []
@@ -309,6 +310,7 @@ def load_task_dataset(task_json_path: str | Path) -> Dataset[TaskInputs, TaskOut
             initial_inventory=inventory,
             blocked_actions=blocked,
             timeout=timeout,
+            request_limit=task_def.get("request_limit", 20),
             task_type=task_type,
             agent_count=agent_count,
             agents=agents,

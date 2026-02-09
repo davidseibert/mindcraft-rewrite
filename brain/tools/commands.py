@@ -169,7 +169,7 @@ ACTIONS: list[CommandDef] = [
             "recipe_name": ParamDef("str", "The name of the output item to craft."),
             "num": ParamDef("int", "The number of times to craft the recipe. This is NOT the number of output items, as it may craft many more items depending on the recipe."),
         },
-        category="craft",
+        category="core",
     ),
     CommandDef(
         "smeltItem",
@@ -278,7 +278,7 @@ QUERIES: list[CommandDef] = [
             "targetItem": ParamDef("str", "The item that we are trying to craft"),
             "quantity": ParamDef("int", "The quantity of the item that we are trying to craft", optional=True, default=1),
         },
-        category="craft",
+        category="core",
     ),
 ]
 
