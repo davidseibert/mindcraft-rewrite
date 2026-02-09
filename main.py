@@ -28,6 +28,7 @@ from pydantic_ai.settings import ModelSettings
 from brain.agent.minecraft_agent import MinecraftAgent
 from brain.bridge.client import MindcraftBridge
 from brain.embeddings.skill_library import SkillLibrary
+from brain.evals.baselines import BASELINES
 from brain.evals.world_setup import reset_world, setup_task
 from brain.models.protocol import BrainHandleMessage
 
@@ -35,6 +36,7 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
+logging.getLogger().addHandler(logfire.LogfireLoggingHandler(fallback=logging.NullHandler()))
 logger = logging.getLogger("main")
 
 app = typer.Typer(add_completion=False)
@@ -479,6 +481,68 @@ def eval_cmd(
         asyncio.run(_eval())
     except KeyboardInterrupt:
         logger.info("Eval stopped by user.")
+
+
+# ---------------------------------------------------------------------------
+# baseline — predefined smoke-test tasks
+# ---------------------------------------------------------------------------
+
+baseline_app = typer.Typer(
+    name="baseline",
+    help="Predefined baseline tasks for smoke-testing the agent.",
+)
+app.add_typer(baseline_app)
+
+
+def _make_baseline_command(
+    task_dict: dict[str, Any], description: str
+) -> typer.models.CommandFunctionType:
+    """Factory that returns a Typer command function wired to a specific baseline task."""
+
+    def command(
+        model: Annotated[str, typer.Option(help="PydanticAI model string")] = DEFAULT_MODEL,
+        iterations: Annotated[int, typer.Option(help="Number of times to run the task")] = 1,
+        temperature: Annotated[Optional[float], typer.Option(help="Model temperature")] = None,
+        max_tokens: Annotated[Optional[int], typer.Option(help="Max tokens per response")] = None,
+        top_p: Annotated[Optional[float], typer.Option(help="Top-p (nucleus sampling)")] = None,
+        server: Annotated[str, typer.Option(help="MindServer URL")] = "http://localhost:8080",
+        agent_name: Annotated[str, typer.Option(help="Bot name")] = "andy",
+        use_executor: Annotated[bool, typer.Option(help="Use deterministic task executor")] = True,
+        allow_coding: Annotated[bool, typer.Option(help="Allow code generation (newAction)")] = True,
+        allow_vision: Annotated[bool, typer.Option(help="Enable vision tools")] = False,
+        embedding_model: Annotated[str, typer.Option(help="Embedding model for skill library")] = "openai:text-embedding-3-small",
+    ) -> None:
+        model_settings = _build_model_settings(model, temperature, max_tokens, top_p)
+
+        results = asyncio.run(
+            _run(
+                task=dict(task_dict),
+                iterations=iterations,
+                model=model,
+                model_settings=model_settings,
+                server_url=server,
+                agent_name=agent_name,
+                use_executor=use_executor,
+                allow_insecure_coding=allow_coding,
+                allow_vision=allow_vision,
+                embedding_model=embedding_model,
+            )
+        )
+
+        passed = sum(1 for r in results if r["success"])
+        total = len(results)
+        typer.echo("")
+        typer.echo(f"Results: {passed}/{total} passed")
+        for r in results:
+            status = "PASS" if r["success"] else "FAIL"
+            typer.echo(f"  [{status}] iteration {r['iteration']}: {r['target_count']}x {task_dict['target']}")
+
+    command.__doc__ = description
+    return command
+
+
+for _name, (_task, _desc) in BASELINES.items():
+    baseline_app.command(name=_name, help=_desc)(_make_baseline_command(_task, _desc))
 
 
 if __name__ == "__main__":

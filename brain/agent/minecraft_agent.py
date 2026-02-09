@@ -42,6 +42,7 @@ logger = logging.getLogger(__name__)
 
 SELF_PROMPT_COOLDOWN = 2.0
 MAX_NO_COMMAND = 3
+MAX_SAME_TOOL_REPEAT = 3
 
 # System prompt template for PydanticAI tool-use mode.
 # Replaces the `conversing` template from _default.json:
@@ -413,6 +414,8 @@ class MinecraftAgent:
         self._deadline = asyncio.get_event_loop().time() + timeout
         used_command = False
         no_command_count = 0
+        last_tools: set[str] = set()
+        same_tool_count = 0
 
         try:
             with logfire.span("flat_run_task {goal}", goal=goal, timeout=timeout):
@@ -458,6 +461,18 @@ class MinecraftAgent:
                     if tool_called:
                         used_command = True
                         no_command_count = 0
+                        # Detect same-tool loop (e.g. calling craftable repeatedly)
+                        if tool_called == last_tools:
+                            same_tool_count += 1
+                            if same_tool_count >= MAX_SAME_TOOL_REPEAT:
+                                logger.warning(
+                                    "Same tool(s) %s called %d times in a row, stopping",
+                                    tool_called, same_tool_count,
+                                )
+                                break
+                        else:
+                            same_tool_count = 1
+                            last_tools = tool_called
                     else:
                         no_command_count += 1
                         if no_command_count >= MAX_NO_COMMAND:
@@ -523,6 +538,8 @@ class MinecraftAgent:
     async def _self_prompt_loop(self) -> None:
         """Internal self-prompting loop."""
         no_command_count = 0
+        last_tools: set[str] = set()
+        same_tool_count = 0
         try:
             with logfire.span("self_prompt_loop {goal}", goal=self.goal):
                 while self._self_prompt_active and self.goal:
@@ -545,6 +562,21 @@ class MinecraftAgent:
                     tool_called = _run_used_tools(result)
                     if tool_called:
                         no_command_count = 0
+                        if tool_called == last_tools:
+                            same_tool_count += 1
+                            if same_tool_count >= MAX_SAME_TOOL_REPEAT:
+                                logger.warning(
+                                    "Same tool(s) %s called %d times in a row, stopping",
+                                    tool_called, same_tool_count,
+                                )
+                                await self.route_response(
+                                    "system",
+                                    f"Agent called the same tool {same_tool_count} times in a row. Stopping.",
+                                )
+                                break
+                        else:
+                            same_tool_count = 1
+                            last_tools = tool_called
                     else:
                         no_command_count += 1
                         if no_command_count >= MAX_NO_COMMAND:
@@ -940,35 +972,36 @@ class MinecraftAgent:
         run one action at a time, so parallel tool calls must queue up.
         """
         async with self._command_lock:
-            # Respect task deadline if set, otherwise use 120s default
-            cmd_timeout = 120.0
-            if self._deadline is not None:
-                remaining = self._deadline - asyncio.get_event_loop().time()
-                if remaining <= 0:
-                    return "Task timed out."
-                cmd_timeout = min(cmd_timeout, remaining)
+            with logfire.span("execute_command {command_name}", command_name=command_name, args=args):
+                # Respect task deadline if set, otherwise use 120s default
+                cmd_timeout = 120.0
+                if self._deadline is not None:
+                    remaining = self._deadline - asyncio.get_event_loop().time()
+                    if remaining <= 0:
+                        return "Task timed out."
+                    cmd_timeout = min(cmd_timeout, remaining)
 
-            request_id = str(uuid4())
-            future: asyncio.Future[str | None] = asyncio.get_event_loop().create_future()
-            self.bridge._pending_execute_commands[request_id] = future
+                request_id = str(uuid4())
+                future: asyncio.Future[str | None] = asyncio.get_event_loop().create_future()
+                self.bridge._pending_execute_commands[request_id] = future
 
-            await self.bridge.sio.emit(
-                "brain-execute-command",
-                {
-                    "id": request_id,
-                    "agent_name": self.agent_name,
-                    "command": command_name,
-                    "args": args,
-                    "source": "system",
-                },
-            )
+                await self.bridge.sio.emit(
+                    "brain-execute-command",
+                    {
+                        "id": request_id,
+                        "agent_name": self.agent_name,
+                        "command": command_name,
+                        "args": args,
+                        "source": "system",
+                    },
+                )
 
-            try:
-                return await asyncio.wait_for(future, timeout=cmd_timeout)
-            except asyncio.TimeoutError:
-                self.bridge._pending_execute_commands.pop(request_id, None)
-                logger.warning("Command %s timed out after %.0fs", command_name, cmd_timeout)
-                return f"Command timed out after {cmd_timeout:.0f}s."
+                try:
+                    return await asyncio.wait_for(future, timeout=cmd_timeout)
+                except asyncio.TimeoutError:
+                    self.bridge._pending_execute_commands.pop(request_id, None)
+                    logger.warning("Command %s timed out after %.0fs", command_name, cmd_timeout)
+                    return f"Command timed out after {cmd_timeout:.0f}s."
 
 
     def _make_new_action_tool(self) -> Tool:
@@ -1013,11 +1046,16 @@ class MinecraftAgent:
         )
 
 
-def _run_used_tools(result: Any) -> bool:
-    """Check if a PydanticAI run result included any tool calls."""
+def _run_used_tools(result: Any) -> set[str]:
+    """Return the set of tool names called in a PydanticAI run result.
+
+    Truthy when at least one tool was called, so existing ``if tool_called``
+    checks still work.
+    """
+    names: set[str] = set()
     for msg in result.all_messages():
         if isinstance(msg, ModelResponse):
             for part in msg.parts:
                 if hasattr(part, "tool_name"):
-                    return True
-    return False
+                    names.add(part.tool_name)
+    return names

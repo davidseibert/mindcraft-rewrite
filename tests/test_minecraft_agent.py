@@ -242,7 +242,7 @@ def test_run_used_tools_no_tools():
         ModelRequest(parts=[UserPromptPart(content="hello")]),
         ModelResponse(parts=[TextPart(content="hi there")]),
     ]
-    assert _run_used_tools(mock_result) is False
+    assert _run_used_tools(mock_result) == set()
 
 
 def test_run_used_tools_with_tools():
@@ -256,7 +256,7 @@ def test_run_used_tools_with_tools():
     mock_result.all_messages.return_value = [
         ModelResponse(parts=[mock_part]),
     ]
-    assert _run_used_tools(mock_result) is True
+    assert _run_used_tools(mock_result) == {"goToPlayer"}
 
 
 @pytest.mark.asyncio
