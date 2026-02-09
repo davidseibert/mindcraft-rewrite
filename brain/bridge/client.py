@@ -45,11 +45,11 @@ class MindcraftBridge:
     def _register_handlers(self) -> None:
         @self.sio.event
         async def connect():
-            log.info("Connected to MindServer at {server_url}", server_url=self.server_url)
+            pass
 
         @self.sio.event
         async def disconnect():
-            log.info("Disconnected from MindServer")
+            pass
 
         @self.sio.on("state-update")
         async def on_state_update(data: dict[str, Any]):
@@ -66,14 +66,10 @@ class MindcraftBridge:
         @self.sio.on("agents-status")
         async def on_agents_status(data: list[dict[str, Any]]):
             self.agent_statuses = [AgentStatus.model_validate(s) for s in data]
-            log.info(
-                "Agents status: {statuses}",
-                statuses=[(s.name, "in_game" if s.in_game else "offline") for s in self.agent_statuses],
-            )
 
         @self.sio.on("bot-output")
         async def on_bot_output(agent_name: str, message: str):
-            log.info("[{agent_name}] {message}", agent_name=agent_name, message=message)
+            pass
 
         # JS delegates full handleMessage to Python
         @self.sio.on("brain-handle-message")
