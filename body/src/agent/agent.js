@@ -96,15 +96,17 @@ export class Agent {
                 this._setupEventHandlers(init_message);
                 this.startEvents();
 
-                if (!load_mem) {
-                    if (settings.task) {
-                        this.task.initBotTask();
-                        this.task.setAgentGoal();
-                    }
-                } else {
-                    // set the goal without initializing the rest of the task
-                    if (settings.task) {
-                        this.task.setAgentGoal();
+                if (!settings.brain_controlled) {
+                    if (!load_mem) {
+                        if (settings.task) {
+                            this.task.initBotTask();
+                            this.task.setAgentGoal();
+                        }
+                    } else {
+                        // set the goal without initializing the rest of the task
+                        if (settings.task) {
+                            this.task.setAgentGoal();
+                        }
                     }
                 }
 
@@ -375,6 +377,7 @@ export class Agent {
         process.exit(code);
     }
     async checkTaskDone() {
+        if (settings.brain_controlled) return;
         if (this.task.data) {
             let res = this.task.isDone();
             if (res) {

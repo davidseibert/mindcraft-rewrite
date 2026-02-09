@@ -141,6 +141,7 @@ const SETTINGS_DEFAULTS = {
     code_timeout_mins: -1,
     task: null,
     spawn_timeout: 30,
+    brain_controlled: false,
 };
 
 // --- RCON client (lazy-connect) ---

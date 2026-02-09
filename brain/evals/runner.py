@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from typing import Any
 
 from pydantic_ai import Embedder
@@ -17,7 +18,12 @@ from brain.agent.minecraft_agent import MinecraftAgent
 from brain.bridge.client import MindcraftBridge
 from brain.embeddings.skill_library import SkillLibrary
 from brain.evals.task_eval import TaskInputs, TaskOutput
-from brain.evals.world_setup import reset_world, setup_task
+from brain.evals.world_setup import (
+    reset_world,
+    setup_construction_world,
+    setup_cooking_world,
+    setup_task,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -56,11 +62,20 @@ async def run_single_task(
             agent_name = agent_data.name
             profile = dict(base_profile)
             profile["name"] = agent_name
-            settings: dict[str, Any] = {"profile": profile}
+            agent_settings: dict[str, Any] = {
+                "profile": profile,
+                "brain_controlled": True,
+            }
             if allow_vision:
-                settings["allow_vision"] = True
+                agent_settings["allow_vision"] = True
+            # Pass task data so JS stores blueprint for query access
+            if inputs.task_type == "construction" and inputs.blueprint:
+                agent_settings["task"] = {
+                    "type": "construction",
+                    "blueprint": inputs.blueprint,
+                }
             try:
-                await bridge.create_agent(settings)
+                await bridge.create_agent(agent_settings)
                 created_agents.append(agent_name)
                 logger.info("Created agent: %s", agent_name)
             except RuntimeError as e:
@@ -84,8 +99,24 @@ async def run_single_task(
         logger.info("Resetting world for agents: %s", agent_names)
         await reset_world(bridge, agent_names)
 
+        # Task-type-specific world setup
+        if inputs.task_type == "cooking":
+            logger.info("Setting up cooking world")
+            await setup_cooking_world(bridge, agent_names[0])
+        elif inputs.task_type == "construction" and inputs.blueprint:
+            logger.info("Setting up construction world")
+            await setup_construction_world(bridge, agent_names, inputs.blueprint)
+
+        # Compute effective blocked actions per agent
+        effective_blocked: dict[str, list[str]] = {}
         for agent_data in inputs.agents:
             logger.info("Setting up task for %s", agent_data.name)
+            blocked = list(agent_data.blocked_actions)
+            if agent_data.goal and "!endGoal" not in blocked:
+                blocked.append("!endGoal")
+            if inputs.conversation and "!endConversation" not in blocked:
+                blocked.append("!endConversation")
+            effective_blocked[agent_data.name] = blocked
             await setup_task(bridge, agent_data.name, {
                 "initial_inventory": agent_data.initial_inventory,
                 "setup_commands": agent_data.setup_commands,
@@ -105,7 +136,7 @@ async def run_single_task(
         for agent_data in inputs.agents:
             agent = MinecraftAgent(
                 bridge, model, agent_data.name,
-                blocked_commands=agent_data.blocked_actions,
+                blocked_commands=effective_blocked[agent_data.name],
                 skill_library=skill_library,
                 allow_insecure_coding=True,
                 use_executor=True,
@@ -160,11 +191,29 @@ async def run_single_task(
             for item, count in inv.items():
                 combined_inventory[item] = combined_inventory.get(item, 0) + count
 
+        # Construction validation via bridge query
+        construction_score = 0.0
+        if inputs.task_type == "construction" and inputs.blueprint and minecraft_agents:
+            try:
+                result = await minecraft_agents[0]._execute_command(
+                    "checkBlueprint", {},
+                )
+                if result and "correct" in result.lower():
+                    construction_score = 100.0
+                elif result:
+                    # Try to extract percentage from result like "Task score: 75%"
+                    match = re.search(r"(\d+(?:\.\d+)?)%", result)
+                    if match:
+                        construction_score = float(match.group(1))
+            except Exception:
+                logger.warning("Failed to check blueprint", exc_info=True)
+
         return TaskOutput(
             success=False,  # Will be evaluated by TaskSuccessEvaluator
             inventory=combined_inventory,
             used_command=any_used_command,
             per_agent_inventory=per_agent_inventory,
+            construction_score=construction_score,
         )
 
     except Exception as e:
