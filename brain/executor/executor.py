@@ -8,10 +8,10 @@ loop and checks inventory after each turn for deterministic success detection.
 from __future__ import annotations
 
 import asyncio
-import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+import logfire
 from pydantic_ai import Agent
 from pydantic_ai.messages import ModelResponse
 from pydantic_ai.usage import UsageLimits
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
     from brain.bridge.client import MindcraftBridge
 
-logger = logging.getLogger(__name__)
+log = logfire.with_tags("executor")
 
 DEFAULT_MAX_TURNS = 15
 DEFAULT_TIMEOUT = 120.0
@@ -141,9 +141,9 @@ class TaskExecutor:
         # Check if already satisfied
         current = self._check_inventory(target)
         if current >= count:
-            logger.info(
-                "[executor] Already have %d/%d %s — skipping",
-                current, count, target,
+            log.info(
+                "[executor] Already have {current}/{count} {target} — skipping",
+                current=current, count=count, target=target,
             )
             return ExecutorResult(
                 success=True,
@@ -166,15 +166,15 @@ class TaskExecutor:
         no_tool_count = 0
         deadline = asyncio.get_event_loop().time() + timeout
 
-        logger.info(
-            "[executor] Starting %s %d %s (have %d, max_turns=%d)",
-            task_type, count, target, current, max_turns,
+        log.info(
+            "[executor] Starting {task_type} {count} {target} (have {current}, max_turns={max_turns})",
+            task_type=task_type, count=count, target=target, current=current, max_turns=max_turns,
         )
 
         while turns_used < max_turns:
             remaining = deadline - asyncio.get_event_loop().time()
             if remaining <= 0:
-                logger.info("[executor] Timeout reached for %s %s", task_type, target)
+                log.info("[executor] Timeout reached for {task_type} {target}", task_type=task_type, target=target)
                 break
 
             prompt = (
@@ -193,11 +193,11 @@ class TaskExecutor:
                         timeout=min(remaining, 60),
                     )
             except asyncio.TimeoutError:
-                logger.warning("[executor] LLM call timed out for %s %s", task_type, target)
+                log.warn("[executor] LLM call timed out for {task_type} {target}", task_type=task_type, target=target)
                 break
             except Exception as exc:
                 if "request_limit" in str(exc):
-                    logger.warning("[executor] Request limit reached for %s %s: %s", task_type, target, exc)
+                    log.warn("[executor] Request limit reached for {task_type} {target}: {exc}", task_type=task_type, target=target, exc=exc)
                     break
                 raise
 
@@ -210,18 +210,18 @@ class TaskExecutor:
             else:
                 no_tool_count += 1
                 if no_tool_count >= 3:
-                    logger.warning(
-                        "[executor] No tool calls in last 3 turns for %s %s",
-                        task_type, target,
+                    log.warn(
+                        "[executor] No tool calls in last 3 turns for {task_type} {target}",
+                        task_type=task_type, target=target,
                     )
                     break
 
             # Deterministic success check — read inventory from bridge
             achieved = self._check_inventory(target)
             if achieved >= count:
-                logger.info(
-                    "[executor] Success: %s %d/%d %s in %d turns",
-                    task_type, achieved, count, target, turns_used,
+                log.info(
+                    "[executor] Success: {task_type} {achieved}/{count} {target} in {turns_used} turns",
+                    task_type=task_type, achieved=achieved, count=count, target=target, turns_used=turns_used,
                 )
                 return ExecutorResult(
                     success=True,
@@ -241,9 +241,9 @@ class TaskExecutor:
             if turns_used >= max_turns
             else "Timeout or no progress"
         )
-        logger.info(
-            "[executor] Failed: %s %d/%d %s after %d turns (%s)",
-            task_type, achieved, count, target, turns_used, reason,
+        log.info(
+            "[executor] Failed: {task_type} {achieved}/{count} {target} after {turns_used} turns ({reason})",
+            task_type=task_type, achieved=achieved, count=count, target=target, turns_used=turns_used, reason=reason,
         )
         return ExecutorResult(
             success=False,

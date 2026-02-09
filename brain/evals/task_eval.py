@@ -7,15 +7,16 @@ and converts them into pydantic_evals Dataset/Case objects.
 from __future__ import annotations
 
 import json
-import logging
 from pathlib import Path
 from typing import Any
+
+import logfire
 
 from pydantic import BaseModel
 from pydantic_evals import Case, Dataset
 from pydantic_evals.evaluators import Evaluator, EvaluatorContext
 
-logger = logging.getLogger(__name__)
+log = logfire.with_tags("evals")
 
 DEFAULT_AGENT_NAMES = [
     "andy", "jill", "bob", "sally", "mike",
@@ -287,7 +288,7 @@ def load_task_dataset(task_json_path: str | Path) -> Dataset[TaskInputs, TaskOut
     for task_id, task_def in tasks.items():
         # Skip debug tasks (just stand around, no useful eval signal)
         if task_def.get("type") == "debug":
-            logger.debug("Skipping debug task: %s", task_id)
+            log.debug("Skipping debug task: {task_id}", task_id=task_id)
             continue
 
         agent_count = task_def.get("agent_count", 1)

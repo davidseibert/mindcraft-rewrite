@@ -7,7 +7,7 @@ core set (~13 tools) plus one focus area (~6-10 tools) at a time.  The
 
 from __future__ import annotations
 
-import logging
+import logfire
 from typing import TYPE_CHECKING, Any, Callable, Coroutine
 
 from pydantic_ai import Tool
@@ -18,7 +18,7 @@ from brain.tools.tool_builder import ExecuteFn, build_tools, filter_commands
 if TYPE_CHECKING:
     from brain.agent.minecraft_agent import MinecraftAgent
 
-logger = logging.getLogger(__name__)
+log = logfire.with_tags("tools")
 
 # ---------------------------------------------------------------------------
 # Core commands — always available regardless of focus
@@ -137,7 +137,7 @@ def make_set_focus_tool(agent: MinecraftAgent) -> Tool:
 
         agent._current_focus = focus_name
         tool_names = get_tools_for_focus(focus_name)
-        logger.info("Focus changed to '%s' (%d tools)", focus_name, len(tool_names))
+        log.info("Focus changed to '{focus_name}' ({num_tools} tools)", focus_name=focus_name, num_tools=len(tool_names))
         return (
             f"Focus changed to '{focus_name}'. "
             f"Available tools ({len(tool_names) + 1}): "  # +1 for setFocus itself

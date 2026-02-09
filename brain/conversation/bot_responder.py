@@ -6,11 +6,11 @@ Uses the ``bot_responder`` template from ``_default.json``.
 
 from __future__ import annotations
 
-import logging
+import logfire
 
 from pydantic_ai import Agent
 
-logger = logging.getLogger(__name__)
+log = logfire.with_tags("conversation")
 
 BOT_RESPONDER_TEMPLATE = (
     "You are a minecraft bot named $NAME that is currently in conversation "
@@ -52,8 +52,8 @@ async def should_respond_to_bot(
     try:
         result = await agent.run(prompt)
         decision = result.output.strip().lower()
-        logger.info("Bot responder decision for %s: %s", agent_name, decision)
+        log.info("Bot responder decision for {agent_name}: {decision}", agent_name=agent_name, decision=decision)
         return decision == "respond"
     except Exception:
-        logger.exception("Bot responder LLM call failed, defaulting to respond")
+        log.exception("Bot responder LLM call failed, defaulting to respond")
         return True

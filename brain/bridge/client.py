@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 import uuid
 from typing import Any, Callable, Coroutine
 
+import logfire
 import socketio
 
 from brain.models.protocol import (
@@ -16,7 +16,7 @@ from brain.models.protocol import (
 )
 from brain.models.state import AgentFullState, AgentStatus
 
-logger = logging.getLogger(__name__)
+log = logfire.with_tags("bridge")
 
 HandleMessageHandler = Callable[[BrainHandleMessage], Coroutine[Any, Any, None]]
 SelfPromptHandler = Callable[[str, str, str | None], Coroutine[Any, Any, None]]
@@ -45,35 +45,35 @@ class MindcraftBridge:
     def _register_handlers(self) -> None:
         @self.sio.event
         async def connect():
-            logger.info("Connected to MindServer at %s", self.server_url)
+            log.info("Connected to MindServer at {server_url}", server_url=self.server_url)
 
         @self.sio.event
         async def disconnect():
-            logger.info("Disconnected from MindServer")
+            log.info("Disconnected from MindServer")
 
         @self.sio.on("state-update")
         async def on_state_update(data: dict[str, Any]):
             for agent_name, state_data in data.items():
                 if "error" in state_data:
-                    logger.warning("Error in state for %s: %s", agent_name, state_data["error"])
+                    log.warn("Error in state for {agent_name}: {error}", agent_name=agent_name, error=state_data["error"])
                     continue
                 try:
                     self.agent_states[agent_name] = AgentFullState.model_validate(state_data)
                 except Exception as e:
-                    logger.warning("Failed to parse state for %s: %s", agent_name, e)
+                    log.warn("Failed to parse state for {agent_name}: {error}", agent_name=agent_name, error=e)
             self._state_event.set()
 
         @self.sio.on("agents-status")
         async def on_agents_status(data: list[dict[str, Any]]):
             self.agent_statuses = [AgentStatus.model_validate(s) for s in data]
-            logger.info(
-                "Agents status: %s",
-                [(s.name, "in_game" if s.in_game else "offline") for s in self.agent_statuses],
+            log.info(
+                "Agents status: {statuses}",
+                statuses=[(s.name, "in_game" if s.in_game else "offline") for s in self.agent_statuses],
             )
 
         @self.sio.on("bot-output")
         async def on_bot_output(agent_name: str, message: str):
-            logger.info("[%s] %s", agent_name, message)
+            log.info("[{agent_name}] {message}", agent_name=agent_name, message=message)
 
         # JS delegates full handleMessage to Python
         @self.sio.on("brain-handle-message")
@@ -83,11 +83,11 @@ class MindcraftBridge:
                 try:
                     await self._handle_message_handler(msg)
                 except Exception as e:
-                    logger.exception("handle-message handler error for %s: %s", msg.agent_name, e)
+                    log.exception("handle-message handler error for {agent_name}: {error}", agent_name=msg.agent_name, error=e)
                     # Still send done so JS doesn't hang
                     await self.send_handle_message_done(msg.agent_name, msg.id, False)
             else:
-                logger.warning("Received brain-handle-message but no handler registered")
+                log.warn("Received brain-handle-message but no handler registered")
                 await self.send_handle_message_done(msg.agent_name, msg.id, False)
 
         # JS returns command execution result
@@ -98,7 +98,7 @@ class MindcraftBridge:
             if future and not future.done():
                 future.set_result(data.get("result"))
             else:
-                logger.warning("Received brain-execute-command-result for unknown id: %s", request_id)
+                log.warn("Received brain-execute-command-result for unknown id: {request_id}", request_id=request_id)
 
         # Server command result (e.g. /give, /clear)
         @self.sio.on("brain-server-command-result")
@@ -108,7 +108,7 @@ class MindcraftBridge:
             if future and not future.done():
                 future.set_result(None)
             else:
-                logger.warning("Received brain-server-command-result for unknown id: %s", request_id)
+                log.warn("Received brain-server-command-result for unknown id: {request_id}", request_id=request_id)
 
         # Batch server commands result
         @self.sio.on("brain-server-commands-result")
@@ -118,7 +118,7 @@ class MindcraftBridge:
             if future and not future.done():
                 future.set_result(None)
             else:
-                logger.warning("Received brain-server-commands-result for unknown id: %s", request_id)
+                log.warn("Received brain-server-commands-result for unknown id: {request_id}", request_id=request_id)
 
         # JS returns code execution result
         @self.sio.on("brain-execute-code-result")
@@ -133,7 +133,7 @@ class MindcraftBridge:
                     success=data.get("success", False),
                 ))
             else:
-                logger.warning("Received brain-execute-code-result for unknown id: %s", request_id)
+                log.warn("Received brain-execute-code-result for unknown id: {request_id}", request_id=request_id)
 
         # JS returns vision capture result
         @self.sio.on("brain-vision-capture-result")
@@ -148,7 +148,7 @@ class MindcraftBridge:
                     error=data.get("error"),
                 ))
             else:
-                logger.warning("Received brain-vision-capture-result for unknown id: %s", request_id)
+                log.warn("Received brain-vision-capture-result for unknown id: {request_id}", request_id=request_id)
 
         # Self-prompter control from JS
         @self.sio.on("brain-self-prompt-pause")
@@ -177,7 +177,7 @@ class MindcraftBridge:
                     data.get("end", False),
                 )
             else:
-                logger.warning("Received brain-bot-chat but no handler registered")
+                log.warn("Received brain-bot-chat but no handler registered")
 
     # --- Handler registration ---
 
@@ -205,7 +205,7 @@ class MindcraftBridge:
     async def register_as_brain(self, agent_name: str, mode: str = "agentic") -> None:
         """Register this connection as the brain for a named agent."""
         await self.sio.emit("brain-connect", {"agent_name": agent_name, "mode": mode})
-        logger.info("Registered as brain for agent: %s (mode=%s)", agent_name, mode)
+        log.info("Registered as brain for agent: {agent_name} (mode={mode})", agent_name=agent_name, mode=mode)
 
     # --- Send methods ---
 
@@ -250,7 +250,7 @@ class MindcraftBridge:
             await asyncio.wait_for(future, timeout=timeout)
         except asyncio.TimeoutError:
             self._pending_server_commands.pop(request_id, None)
-            logger.warning("Server command timed out: %s", command)
+            log.warn("Server command timed out: {command}", command=command)
 
     async def send_server_commands(
         self, commands: list[str], timeout: float = 30.0,
@@ -277,7 +277,7 @@ class MindcraftBridge:
             await asyncio.wait_for(future, timeout=timeout)
         except asyncio.TimeoutError:
             self._pending_server_commands.pop(request_id, None)
-            logger.warning("Batch server commands timed out (%d commands)", len(commands))
+            log.warn("Batch server commands timed out ({num_commands} commands)", num_commands=len(commands))
 
     async def execute_code(
         self, agent_name: str, code: str, timeout: float = 300.0
@@ -299,7 +299,7 @@ class MindcraftBridge:
             return await asyncio.wait_for(future, timeout=timeout)
         except asyncio.TimeoutError:
             self._pending_execute_code.pop(request_id, None)
-            logger.warning("Code execution timed out after %.0fs", timeout)
+            log.warn("Code execution timed out after {timeout:.0f}s", timeout=timeout)
             return CodeExecutionResult(
                 output="", runtime_error=f"Code execution timed out after {timeout:.0f}s", success=False,
             )
@@ -338,7 +338,7 @@ class MindcraftBridge:
             return await asyncio.wait_for(future, timeout=timeout)
         except asyncio.TimeoutError:
             self._pending_vision_capture.pop(request_id, None)
-            logger.warning("Vision capture timed out after %.0fs", timeout)
+            log.warn("Vision capture timed out after {timeout:.0f}s", timeout=timeout)
             return VisionCaptureResult(
                 error=f"Vision capture timed out after {timeout:.0f}s", success=False,
             )
@@ -379,7 +379,7 @@ class MindcraftBridge:
     async def destroy_agent(self, agent_name: str) -> None:
         """Destroy an agent (fire-and-forget)."""
         await self.sio.emit("destroy-agent", agent_name)
-        logger.info("Sent destroy-agent for %s", agent_name)
+        log.info("Sent destroy-agent for {agent_name}", agent_name=agent_name)
 
     async def wait_for_agent_in_game(
         self, agent_name: str, timeout: float = 120, poll_interval: float = 2.0
@@ -393,7 +393,7 @@ class MindcraftBridge:
         while asyncio.get_event_loop().time() < deadline:
             for status in self.agent_statuses:
                 if status.name == agent_name and status.in_game:
-                    logger.info("Agent %s is in game", agent_name)
+                    log.info("Agent {agent_name} is in game", agent_name=agent_name)
                     return
             await asyncio.sleep(poll_interval)
         raise TimeoutError(

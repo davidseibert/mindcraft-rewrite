@@ -8,7 +8,7 @@ the monitor loop that detects disconnected partners.
 from __future__ import annotations
 
 import asyncio
-import logging
+import logfire
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Coroutine
 
@@ -17,7 +17,7 @@ from brain.conversation.bot_responder import should_respond_to_bot
 if TYPE_CHECKING:
     from brain.bridge.client import MindcraftBridge
 
-logger = logging.getLogger(__name__)
+log = logfire.with_tags("conversation")
 
 FAST_DELAY = 0.2  # seconds
 LONG_DELAY = 5.0  # seconds
@@ -149,7 +149,7 @@ class ConversationManager:
         compiled = self._compile_in_messages(convo)
         if compiled and compiled.message.strip():
             # Let the agent know the conversation ended via handle_message
-            logger.info("Flushing %d chars of queued messages from %s", len(compiled.message), name)
+            log.info("Flushing {char_count} chars of queued messages from {name}", char_count=len(compiled.message), name=name)
 
         convo.end()
 
@@ -202,7 +202,7 @@ class ConversationManager:
     ) -> None:
         """Send a message to another bot via bridge."""
         if not self.is_other_agent(target):
-            logger.warning("%s tried to send bot message to non-bot %s", self.agent_name, target)
+            log.warn("{agent_name} tried to send bot message to non-bot {target}", agent_name=self.agent_name, target=target)
             return
 
         convo = self._get_convo(target)
@@ -292,9 +292,9 @@ class ConversationManager:
                 should = await should_respond_to_bot(
                     self.model, self.agent_name, self._get_current_action(), message,
                 )
-                logger.info(
-                    "%s decided to %s to %s",
-                    self.agent_name, "respond" if should else "not respond", sender,
+                log.info(
+                    "{agent_name} decided to {decision} to {sender}",
+                    agent_name=self.agent_name, decision="respond" if should else "not respond", sender=sender,
                 )
                 if should:
                     convo._timer_task = asyncio.create_task(
@@ -336,7 +336,7 @@ class ConversationManager:
         self, sender: str, received: _QueuedMessage
     ) -> None:
         """Process a compiled incoming message from another bot."""
-        logger.info("%s responding to '%s' from %s", self.agent_name, received.message[:80], sender)
+        log.info("{agent_name} responding to '{message}' from {sender}", agent_name=self.agent_name, message=received.message[:80], sender=sender)
 
         convo = self._get_convo(sender)
         convo.active = True
@@ -416,7 +416,7 @@ class ConversationManager:
         except asyncio.CancelledError:
             pass
         except Exception:
-            logger.exception("Monitor loop error")
+            log.exception("Monitor loop error")
 
     async def _schedule_resume_self_prompter(self) -> None:
         """Resume self-prompter after a delay (matches JS 5s delay)."""

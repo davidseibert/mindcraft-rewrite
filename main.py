@@ -12,15 +12,17 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 from typing import Annotated, Any, Optional
 
 import logfire
 import typer
 
-logfire.configure(send_to_logfire="if-token-present")
+logfire.configure(
+    service_name="brain",
+    send_to_logfire="if-token-present",
+    console=logfire.ConsoleOptions(colors="auto", verbose=False),
+)
 logfire.instrument_pydantic_ai()
-
 
 from pydantic_ai import Embedder
 from pydantic_ai.settings import ModelSettings
@@ -32,12 +34,7 @@ from brain.evals.baselines import BASELINES
 from brain.evals.world_setup import reset_world, setup_task
 from brain.models.protocol import BrainHandleMessage
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-)
-logging.getLogger().addHandler(logfire.LogfireLoggingHandler(fallback=logging.NullHandler()))
-logger = logging.getLogger("main")
+log = logfire.with_tags("cli")
 
 app = typer.Typer(add_completion=False)
 
@@ -85,10 +82,10 @@ async def _brain(
     bridge = MindcraftBridge(server_url=server_url)
     profile = {"name": agent_name}
 
-    logger.info("Connecting to MindServer at %s ...", server_url)
+    log.info("Connecting to MindServer at {url}", url=server_url)
     await bridge.connect()
 
-    logger.info("Creating agent %s via MindServer...", agent_name)
+    log.info("Creating agent {name} via MindServer", name=agent_name)
     create_settings: dict[str, Any] = {
         "profile": profile,
         "init_message": "",
@@ -99,7 +96,7 @@ async def _brain(
     if allow_vision:
         create_settings["allow_vision"] = True
     await bridge.create_agent(create_settings)
-    logger.info("Waiting for agent %s to be in game...", agent_name)
+    log.info("Waiting for agent {name} to be in game", name=agent_name)
     await bridge.wait_for_agent_in_game(agent_name)
 
     # Set up embedder + skill library
@@ -121,13 +118,13 @@ async def _brain(
     )
 
     # Init skill library (embeddings) in parallel with waiting for state
-    logger.info("Waiting for initial state from JS...")
+    log.info("Waiting for initial state from JS")
     await asyncio.gather(
         mc_agent.init(),
         bridge.wait_for_state(),
     )
     mc_agent.refresh_system_prompt()
-    logger.info("System prompt loaded (%d chars)", len(mc_agent._system_prompt))
+    log.info("System prompt loaded ({chars} chars)", chars=len(mc_agent._system_prompt))
 
     # Register event handlers before brain registration so no messages are missed
     async def handle_message(msg: BrainHandleMessage) -> None:
@@ -153,23 +150,21 @@ async def _brain(
 
     bridge.set_self_prompt_handler(self_prompt_control)
 
-    logger.info("Registering as brain for agent: %s", agent_name)
+    log.info("Registering as brain for agent: {name}", name=agent_name)
     await bridge.register_as_brain(agent_name, mode="agent")
 
-    logger.info("Brain running (model=%s). Press Ctrl+C to stop.", model)
+    log.info("Brain running (model={model}). Press Ctrl+C to stop.", model=model)
 
     try:
         await bridge.sio.wait()
     except asyncio.CancelledError:
         pass
     finally:
-        logger.info("Shutting down brain...")
+        log.info("Shutting down brain")
         try:
             await bridge.destroy_agent(agent_name)
         except Exception:
-            logger.warning(
-                "Failed to destroy agent %s", agent_name, exc_info=True
-            )
+            log.warn("Failed to destroy agent {name}", name=agent_name, _exc_info=True)
         await bridge.disconnect()
 
 
@@ -211,7 +206,7 @@ def brain(
             )
         )
     except KeyboardInterrupt:
-        logger.info("Brain stopped by user.")
+        log.info("Brain stopped by user")
 
 
 # ---------------------------------------------------------------------------
@@ -249,7 +244,7 @@ def setup(
         try:
             await bridge.connect()
 
-            logger.info("Resetting world via RCON...")
+            log.info("Resetting world via RCON")
             await reset_world(bridge, [], wait=False)
 
             if task_file:
@@ -257,10 +252,10 @@ def setup(
                     tasks = json.load(f)
                 # Run setup for first task
                 task_id, task_def = next(iter(tasks.items()))
-                logger.info("Running setup for task: %s", task_id)
+                log.info("Running setup for task: {task_id}", task_id=task_id)
                 await setup_task(bridge, "andy", task_def, wait=False)
 
-            logger.info("Setup complete.")
+            log.info("Setup complete")
         finally:
             await bridge.disconnect()
 
@@ -316,10 +311,10 @@ async def _run(
         }
         try:
             await bridge.create_agent(settings)
-            logger.info("Created agent: %s", agent_name)
+            log.info("Created agent: {name}", name=agent_name)
         except RuntimeError as e:
             if "already exists" in str(e).lower():
-                logger.info("Agent %s already exists, reusing", agent_name)
+                log.info("Agent {name} already exists, reusing", name=agent_name)
             else:
                 raise
 
@@ -338,59 +333,67 @@ async def _run(
         await asyncio.gather(skill_library.init(), bridge.wait_for_state())
 
         for i in range(iterations):
-            logger.info("=== Iteration %d/%d ===", i + 1, iterations)
+            with logfire.span(
+                "iteration {n}/{total}",
+                n=i + 1,
+                total=iterations,
+                target=target,
+                goal=task["goal"],
+            ):
+                with logfire.span("setup"):
+                    await reset_world(bridge, [agent_name])
+                    await setup_task(bridge, agent_name, task)
 
-            await reset_world(bridge, [agent_name])
-            await setup_task(bridge, agent_name, task)
-
-            # Fresh agent each iteration (clean conversation history)
-            mc_agent = MinecraftAgent(
-                bridge,
-                model,
-                agent_name,
-                skill_library=skill_library,
-                allow_insecure_coding=allow_insecure_coding,
-                use_executor=use_executor,
-                allow_vision=allow_vision,
-                model_settings=model_settings,
-            )
-            mc_agent.refresh_system_prompt()
-
-            try:
-                used_cmd = await asyncio.wait_for(
-                    mc_agent.run_task(goal=task["goal"], timeout=timeout),
-                    timeout=timeout + 30,
+                # Fresh agent each iteration (clean conversation history)
+                mc_agent = MinecraftAgent(
+                    bridge,
+                    model,
+                    agent_name,
+                    skill_library=skill_library,
+                    allow_insecure_coding=allow_insecure_coding,
+                    use_executor=use_executor,
+                    allow_vision=allow_vision,
+                    model_settings=model_settings,
                 )
-            except asyncio.TimeoutError:
-                logger.warning("Hard timeout on iteration %d", i + 1)
-                used_cmd = False
+                mc_agent.refresh_system_prompt()
 
-            inv = get_inventory(bridge, agent_name)
-            count = inv.get(target, 0)
-            success = count >= needed
+                try:
+                    used_cmd = await asyncio.wait_for(
+                        mc_agent.run_task(goal=task["goal"], timeout=timeout),
+                        timeout=timeout + 30,
+                    )
+                except asyncio.TimeoutError:
+                    log.warn("Hard timeout on iteration {n}", n=i + 1)
+                    used_cmd = False
 
-            result = {
-                "iteration": i + 1,
-                "success": success,
-                "target_count": count,
-                "inventory": inv,
-                "used_command": used_cmd,
-            }
-            results.append(result)
+                with logfire.span("check"):
+                    inv = get_inventory(bridge, agent_name)
+                    count = inv.get(target, 0)
+                    success = count >= needed
+                    logfire.info(
+                        "{result} {target}={count}/{needed}",
+                        result="PASS" if success else "FAIL",
+                        target=target,
+                        count=count,
+                        needed=needed,
+                    )
 
-            status = "PASS" if success else "FAIL"
-            logger.info(
-                "Iteration %d: %s (%s=%d/%d)",
-                i + 1, status, target, count, needed,
-            )
+                result = {
+                    "iteration": i + 1,
+                    "success": success,
+                    "target_count": count,
+                    "inventory": inv,
+                    "used_command": used_cmd,
+                }
+                results.append(result)
 
     except Exception as e:
-        logger.exception("Fatal error: %s", e)
+        log.exception("Fatal error: {err}", err=e)
     finally:
         try:
             await bridge.destroy_agent(agent_name)
         except Exception:
-            logger.warning("Failed to destroy agent", exc_info=True)
+            log.warn("Failed to destroy agent", _exc_info=True)
         await bridge.disconnect()
 
     return results
@@ -461,7 +464,7 @@ def eval_cmd(
 
     async def _eval() -> None:
         dataset = load_task_dataset(task_path)
-        logger.info("Loaded %d tasks from %s", len(dataset.cases), task_path)
+        log.info("Loaded {count} tasks from {path}", count=len(dataset.cases), path=task_path)
 
         async def task(inputs: TaskInputs) -> TaskOutput:
             return await run_single_task(
@@ -480,7 +483,7 @@ def eval_cmd(
     try:
         asyncio.run(_eval())
     except KeyboardInterrupt:
-        logger.info("Eval stopped by user.")
+        log.info("Eval stopped by user")
 
 
 # ---------------------------------------------------------------------------

@@ -7,9 +7,10 @@ Extracted from the run_eval script so it can be imported by both
 from __future__ import annotations
 
 import asyncio
-import logging
 import re
 from typing import Any
+
+import logfire
 
 from pydantic_ai import Embedder
 from pydantic_evals import set_eval_attribute
@@ -25,7 +26,7 @@ from brain.evals.world_setup import (
     setup_task,
 )
 
-logger = logging.getLogger(__name__)
+log = logfire.with_tags("evals")
 
 
 def get_inventory(bridge: MindcraftBridge, agent_name: str) -> dict[str, int]:
@@ -77,10 +78,10 @@ async def run_single_task(
             try:
                 await bridge.create_agent(agent_settings)
                 created_agents.append(agent_name)
-                logger.info("Created agent: %s", agent_name)
+                log.info("Created agent: {agent_name}", agent_name=agent_name)
             except RuntimeError as e:
                 if "already exists" in str(e).lower():
-                    logger.info("Agent %s already exists, reusing", agent_name)
+                    log.info("Agent {agent_name} already exists, reusing", agent_name=agent_name)
                 else:
                     raise
 
@@ -96,21 +97,21 @@ async def run_single_task(
 
         # --- World reset + task setup phase ---
         agent_names = [ad.name for ad in inputs.agents]
-        logger.info("Resetting world for agents: %s", agent_names)
+        log.info("Resetting world for agents: {agent_names}", agent_names=agent_names)
         await reset_world(bridge, agent_names)
 
         # Task-type-specific world setup
         if inputs.task_type == "cooking":
-            logger.info("Setting up cooking world")
+            log.info("Setting up cooking world")
             await setup_cooking_world(bridge, agent_names[0])
         elif inputs.task_type == "construction" and inputs.blueprint:
-            logger.info("Setting up construction world")
+            log.info("Setting up construction world")
             await setup_construction_world(bridge, agent_names, inputs.blueprint)
 
         # Compute effective blocked actions per agent
         effective_blocked: dict[str, list[str]] = {}
         for agent_data in inputs.agents:
-            logger.info("Setting up task for %s", agent_data.name)
+            log.info("Setting up task for {agent_name}", agent_name=agent_data.name)
             blocked = list(agent_data.blocked_actions)
             if agent_data.goal and "!endGoal" not in blocked:
                 blocked.append("!endGoal")
@@ -154,7 +155,7 @@ async def run_single_task(
             if mc:
                 await mc.convo_manager.receive_from_bot(sender, message, start, end)
             else:
-                logger.warning("bot-chat for unknown agent: %s", agent_name)
+                log.warn("bot-chat for unknown agent: {agent_name}", agent_name=agent_name)
 
         bridge.set_bot_chat_handler(bot_chat_handler)
 
@@ -177,8 +178,8 @@ async def run_single_task(
             )
             any_used_command = any(results)
         except asyncio.TimeoutError:
-            logger.warning(
-                "Hard timeout reached for task (%.0fs + 30s buffer)", inputs.timeout
+            log.warn(
+                "Hard timeout reached for task ({timeout}s + 30s buffer)", timeout=inputs.timeout
             )
             any_used_command = False
 
@@ -206,7 +207,7 @@ async def run_single_task(
                     if match:
                         construction_score = float(match.group(1))
             except Exception:
-                logger.warning("Failed to check blueprint", exc_info=True)
+                log.warn("Failed to check blueprint", _exc_info=True)
 
         return TaskOutput(
             success=False,  # Will be evaluated by TaskSuccessEvaluator
@@ -217,12 +218,12 @@ async def run_single_task(
         )
 
     except Exception as e:
-        logger.exception("Task failed: %s", e)
+        log.exception("Task failed: {err}", err=e)
         return TaskOutput(error=str(e))
     finally:
         for agent_name in created_agents:
             try:
                 await bridge.destroy_agent(agent_name)
             except Exception:
-                logger.warning("Failed to destroy agent %s", agent_name, exc_info=True)
+                log.warn("Failed to destroy agent {agent_name}", agent_name=agent_name, _exc_info=True)
         await bridge.disconnect()

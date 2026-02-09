@@ -8,7 +8,6 @@ maintains persistent conversation history across messages.
 from __future__ import annotations
 
 import asyncio
-import logging
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 from uuid import uuid4
@@ -38,7 +37,7 @@ if TYPE_CHECKING:
     from brain.executor.executor import TaskExecutor
     from brain.vision.interpreter import VisionInterpreter
 
-logger = logging.getLogger(__name__)
+log = logfire.with_tags("agent")
 
 SELF_PROMPT_COOLDOWN = 2.0
 MAX_NO_COMMAND = 3
@@ -160,7 +159,7 @@ class MinecraftAgent:
             stripped = data.strip()
             # Case 1: JSON-formatted tool call as text
             if '"name"' in stripped and ('"arguments"' in stripped or '"parameters"' in stripped):
-                logger.warning("Model output JSON tool call as text: %s", stripped[:120])
+                log.warn("Model output JSON tool call as text: {text}", text=stripped[:120])
                 raise ModelRetry(
                     "You wrote a tool call as JSON text. Do NOT write JSON tool calls in your response. "
                     "Instead, use the tool calling API to call tools directly."
@@ -168,7 +167,7 @@ class MinecraftAgent:
             # Case 2: bare tool name as text (e.g. "inventory", "nearbyBlocks")
             tool_names = {t.name for t in self._get_current_tools() if hasattr(t, "name")}
             if stripped in tool_names:
-                logger.warning("Model output bare tool name as text: %s", stripped)
+                log.warn("Model output bare tool name as text: {name}", name=stripped)
                 raise ModelRetry(
                     f"You wrote '{stripped}' as plain text. Do not write tool names as text. "
                     f"Call the {stripped} tool directly using the tool calling API."
@@ -241,7 +240,7 @@ class MinecraftAgent:
 
     async def handle_message(self, source: str, message: str, behavior_log: str = "") -> str:
         """Process an incoming message. Routes response via conversation manager or open chat."""
-        logger.info("handle_message from %s: %s", source, message[:100])
+        log.info("handle_message from {source}: {msg}", source=source, msg=message[:100])
 
         # Prepend behavior log so the LLM sees recent mode activity
         if behavior_log:
@@ -263,7 +262,7 @@ class MinecraftAgent:
         # If focus changed during the run, re-run with the new tools so the
         # model can actually use them (the override was locked to the old set).
         if self._current_focus != old_focus:
-            logger.info("Focus changed (%s -> %s), re-running with new tools", old_focus, self._current_focus)
+            log.info("Focus changed ({old} -> {new}), re-running with new tools", old=old_focus, new=self._current_focus)
             self.refresh_system_prompt()
             tools = self._get_current_tools()
             with self.agent.override(tools=tools):
@@ -298,7 +297,7 @@ class MinecraftAgent:
 
         Returns True if the agent used at least one command.
         """
-        with logfire.span("run_task {goal}", goal=goal, timeout=timeout):
+        with log.span("run_task {goal}", goal=goal, timeout=timeout):
             if self.executor is not None:
                 planned = await self._try_planned_execution(goal, timeout)
                 if planned is not None:
@@ -316,7 +315,7 @@ class MinecraftAgent:
 
         target = self._extract_target_from_goal(goal)
         if target is None:
-            logger.info("[executor] No known recipe matches goal: %s", goal[:80])
+            log.info("[executor] No known recipe matches goal: {goal}", goal=goal[:80])
             return None
 
         # Get current inventory from bridge
@@ -330,17 +329,14 @@ class MinecraftAgent:
             return None
 
         if not plan:
-            logger.info("[executor] Plan is empty — inventory already satisfies %s", target)
+            log.info("[executor] Plan is empty — inventory already satisfies {target}", target=target)
             return True
 
-        logger.info(
-            "[executor] Plan for %s: %d steps",
-            target, len(plan),
-        )
+        log.info("[executor] Plan for {target}: {n} steps", target=target, n=len(plan))
         for i, step in enumerate(plan):
-            logger.info(
-                "[executor]   Step %d/%d: %s %d %s",
-                i + 1, len(plan), step.task_type, step.count, step.target,
+            log.info(
+                "[executor]   Step {n}/{total}: {task_type} {count} {target}",
+                n=i + 1, total=len(plan), task_type=step.task_type, count=step.count, target=step.target,
             )
 
         used_command = False
@@ -349,43 +345,50 @@ class MinecraftAgent:
         for i, step in enumerate(plan):
             remaining = deadline - asyncio.get_event_loop().time()
             if remaining <= 0:
-                logger.info("[executor] Overall timeout reached at step %d", i + 1)
+                log.info("[executor] Overall timeout reached at step {n}", n=i + 1)
                 break
 
             step_timeout = min(remaining, step.max_turns * 10.0)
-            logger.info(
-                "[executor] Executing step %d/%d: %s %d %s (timeout=%.0fs)",
-                i + 1, len(plan), step.task_type, step.count, step.target, step_timeout,
-            )
 
-            assert self.executor is not None
-            result = await self.executor.execute(
+            with log.span(
+                "executor step {n}/{total}: {task_type} {count} {target}",
+                n=i + 1,
+                total=len(plan),
                 task_type=step.task_type,
-                target=step.target,
                 count=step.count,
-                max_turns=step.max_turns,
-                timeout=step_timeout,
-            )
-
-            if result.turns_used > 0:
-                used_command = True
-
-            if not result.success:
-                logger.warning(
-                    "[executor] Step %d failed: %s %d %s — %s",
-                    i + 1, step.task_type, step.count, step.target,
-                    result.failure_reason,
+                target=step.target,
+            ):
+                assert self.executor is not None
+                result = await self.executor.execute(
+                    task_type=step.task_type,
+                    target=step.target,
+                    count=step.count,
+                    max_turns=step.max_turns,
+                    timeout=step_timeout,
                 )
-                # Fall back to flat loop for the overall goal
-                logger.info("[executor] Falling back to flat loop for: %s", goal[:80])
-                flat_result = await self._flat_run_task(goal, max(remaining, 30))
-                return used_command or flat_result
 
-            logger.info(
-                "[executor] Step %d complete: %s %d/%d %s in %d turns",
-                i + 1, step.task_type, result.achieved_count,
-                step.count, step.target, result.turns_used,
-            )
+                if result.turns_used > 0:
+                    used_command = True
+
+                if not result.success:
+                    log.warn(
+                        "[executor] Step {n} failed: {task_type} {count} {target} — {reason}",
+                        n=i + 1, task_type=step.task_type, count=step.count,
+                        target=step.target, reason=result.failure_reason,
+                    )
+                    # Fall back to flat loop for the overall goal
+                    log.info("[executor] Falling back to flat loop for: {goal}", goal=goal[:80])
+                    flat_result = await self._flat_run_task(goal, max(remaining, 30))
+                    return used_command or flat_result
+
+                log.info(
+                    "step {n} complete: {achieved}/{count} {target} in {turns} turns",
+                    n=i + 1,
+                    achieved=result.achieved_count,
+                    count=step.count,
+                    target=step.target,
+                    turns=result.turns_used,
+                )
 
         return used_command
 
@@ -416,21 +419,23 @@ class MinecraftAgent:
         no_command_count = 0
         last_tools: set[str] = set()
         same_tool_count = 0
+        step_num = 0
 
         try:
-            with logfire.span("flat_run_task {goal}", goal=goal, timeout=timeout):
-                while self._self_prompt_active:
-                    remaining = self._deadline - asyncio.get_event_loop().time()
-                    if remaining <= 0:
-                        logger.info("Task timed out after %.0fs", timeout)
-                        break
+            while self._self_prompt_active:
+                remaining = self._deadline - asyncio.get_event_loop().time()
+                if remaining <= 0:
+                    log.info("Task timed out after {timeout:.0f}s", timeout=timeout)
+                    break
 
-                    prompt = (
-                        f"You are self-prompting with the goal: '{goal}'. "
-                        f"Check your inventory first, then decide the single next "
-                        f"step to make progress. Do not repeat completed actions. Respond:"
-                    )
+                step_num += 1
+                prompt = (
+                    f"You are self-prompting with the goal: '{goal}'. "
+                    f"Check your inventory first, then decide the single next "
+                    f"step to make progress. Do not repeat completed actions. Respond:"
+                )
 
+                with log.span("step {step_num}", step_num=step_num):
                     try:
                         self.refresh_system_prompt()
                         tools = self._get_current_tools()
@@ -445,19 +450,27 @@ class MinecraftAgent:
                                 timeout=min(remaining, 120),
                             )
                     except asyncio.TimeoutError:
-                        logger.warning("Agent run timed out")
+                        log.warn("Agent run timed out")
                         break
                     except Exception as exc:
                         if "request_limit" in str(exc):
-                            logger.warning("Request limit reached: %s", exc)
+                            log.warn("Request limit reached: {exc}", exc=exc)
                             break
                         raise
 
                     await self.conversation.update_from_result(result.all_messages())
                     output = result.output
 
-                    # Check if any tool was called in this run
+                    # Log usage + tools for this step
                     tool_called = _run_used_tools(result)
+                    usage = result.usage()
+                    log.info(
+                        "tools={tools} tokens={req_tokens}→{res_tokens}",
+                        tools=sorted(tool_called) if tool_called else ["(none)"],
+                        req_tokens=usage.request_tokens or 0,
+                        res_tokens=usage.response_tokens or 0,
+                    )
+
                     if tool_called:
                         used_command = True
                         no_command_count = 0
@@ -465,9 +478,9 @@ class MinecraftAgent:
                         if tool_called == last_tools:
                             same_tool_count += 1
                             if same_tool_count >= MAX_SAME_TOOL_REPEAT:
-                                logger.warning(
-                                    "Same tool(s) %s called %d times in a row, stopping",
-                                    tool_called, same_tool_count,
+                                log.warn(
+                                    "Same tool(s) {tools} called {count} times in a row, stopping",
+                                    tools=tool_called, count=same_tool_count,
                                 )
                                 break
                         else:
@@ -476,15 +489,15 @@ class MinecraftAgent:
                     else:
                         no_command_count += 1
                         if no_command_count >= MAX_NO_COMMAND:
-                            logger.warning(
-                                "No command in last %d prompts, stopping", MAX_NO_COMMAND
+                            log.warn(
+                                "No command in last {n} prompts, stopping", n=MAX_NO_COMMAND
                             )
                             break
 
                     if output and output.strip():
                         await self.route_response("system", output)
 
-                    await asyncio.sleep(SELF_PROMPT_COOLDOWN)
+                await asyncio.sleep(SELF_PROMPT_COOLDOWN)
 
         finally:
             self._self_prompt_active = False
@@ -513,7 +526,7 @@ class MinecraftAgent:
                 except (asyncio.CancelledError, Exception):
                     pass
             self._self_prompt_task = None
-            logger.info("Self-prompting paused")
+            log.info("Self-prompting paused")
 
     async def _resume_self_prompting(self) -> None:
         """Resume the self-prompting loop after a pause."""
@@ -521,7 +534,7 @@ class MinecraftAgent:
             self._self_prompt_paused = False
             self._self_prompt_active = True
             self._self_prompt_task = asyncio.create_task(self._self_prompt_loop())
-            logger.info("Self-prompting resumed with goal: %s", self.goal)
+            log.info("Self-prompting resumed with goal: {goal}", goal=self.goal)
 
     async def stop_self_prompting(self) -> None:
         """Stop the self-prompting loop permanently."""
@@ -540,71 +553,83 @@ class MinecraftAgent:
         no_command_count = 0
         last_tools: set[str] = set()
         same_tool_count = 0
+        step_num = 0
         try:
-            with logfire.span("self_prompt_loop {goal}", goal=self.goal):
+            with log.span("self_prompt_loop {goal}", goal=self.goal):
                 while self._self_prompt_active and self.goal:
+                    step_num += 1
                     prompt = (
                         f"You are self-prompting with the goal: '{self.goal}'. "
                         f"Check your inventory first, then decide the single next "
                         f"step to make progress. Do not repeat completed actions. Respond:"
                     )
-                    self.refresh_system_prompt()
-                    tools = self._get_current_tools()
-                    with self.agent.override(tools=tools):
-                        result = await self.agent.run(
-                            prompt,
-                            message_history=self.conversation.messages,
-                            instructions=self._system_prompt,
-                            usage_limits=UsageLimits(request_limit=200),
-                        )
-                    await self.conversation.update_from_result(result.all_messages())
 
-                    tool_called = _run_used_tools(result)
-                    if tool_called:
-                        no_command_count = 0
-                        if tool_called == last_tools:
-                            same_tool_count += 1
-                            if same_tool_count >= MAX_SAME_TOOL_REPEAT:
-                                logger.warning(
-                                    "Same tool(s) %s called %d times in a row, stopping",
-                                    tool_called, same_tool_count,
+                    with log.span("step {step_num}", step_num=step_num):
+                        self.refresh_system_prompt()
+                        tools = self._get_current_tools()
+                        with self.agent.override(tools=tools):
+                            result = await self.agent.run(
+                                prompt,
+                                message_history=self.conversation.messages,
+                                instructions=self._system_prompt,
+                                usage_limits=UsageLimits(request_limit=200),
+                            )
+                        await self.conversation.update_from_result(result.all_messages())
+
+                        tool_called = _run_used_tools(result)
+                        usage = result.usage()
+                        log.info(
+                            "tools={tools} tokens={req_tokens}→{res_tokens}",
+                            tools=sorted(tool_called) if tool_called else ["(none)"],
+                            req_tokens=usage.request_tokens or 0,
+                            res_tokens=usage.response_tokens or 0,
+                        )
+
+                        if tool_called:
+                            no_command_count = 0
+                            if tool_called == last_tools:
+                                same_tool_count += 1
+                                if same_tool_count >= MAX_SAME_TOOL_REPEAT:
+                                    log.warn(
+                                        "Same tool(s) {tools} called {count} times in a row, stopping",
+                                        tools=tool_called, count=same_tool_count,
+                                    )
+                                    await self.route_response(
+                                        "system",
+                                        f"Agent called the same tool {same_tool_count} times in a row. Stopping.",
+                                    )
+                                    break
+                            else:
+                                same_tool_count = 1
+                                last_tools = tool_called
+                        else:
+                            no_command_count += 1
+                            if no_command_count >= MAX_NO_COMMAND:
+                                log.warn(
+                                    "No command in last {n} self-prompts, stopping",
+                                    n=MAX_NO_COMMAND,
                                 )
                                 await self.route_response(
                                     "system",
-                                    f"Agent called the same tool {same_tool_count} times in a row. Stopping.",
+                                    f"Agent did not use command in the last {MAX_NO_COMMAND} auto-prompts. Stopping.",
                                 )
                                 break
-                        else:
-                            same_tool_count = 1
-                            last_tools = tool_called
-                    else:
-                        no_command_count += 1
-                        if no_command_count >= MAX_NO_COMMAND:
-                            logger.warning(
-                                "No command in last %d self-prompts, stopping",
-                                MAX_NO_COMMAND,
-                            )
-                            await self.route_response(
-                                "system",
-                                f"Agent did not use command in the last {MAX_NO_COMMAND} auto-prompts. Stopping.",
-                            )
-                            break
 
-                    if result.output and result.output.strip():
-                        await self.route_response("system", result.output)
+                        if result.output and result.output.strip():
+                            await self.route_response("system", result.output)
 
                     await asyncio.sleep(SELF_PROMPT_COOLDOWN)
         except asyncio.CancelledError:
             pass
         except Exception:
-            logger.exception("Self-prompt loop error")
+            log.exception("Self-prompt loop error")
         finally:
             self._self_prompt_active = False
-            logger.info("Self-prompt loop ended")
+            log.info("Self-prompt loop ended")
 
     async def _handle_message_for_convo(self, source: str, message: str) -> str:
         """Handle a message for the ConversationManager — returns text without routing."""
-        logger.info("_handle_message_for_convo from %s: %s", source, message[:100])
+        log.info("_handle_message_for_convo from {source}: {msg}", source=source, msg=message[:100])
 
         self.refresh_system_prompt()
         tools = self._get_current_tools()
@@ -679,7 +704,7 @@ class MinecraftAgent:
             """Call when you have accomplished your goal. Stops self-prompting and the current action."""
             self._self_prompt_active = False
             self.goal = None
-            logger.info("endGoal called — stopping self-prompt loop")
+            log.info("endGoal called — stopping self-prompt loop")
             return "Goal ended. Stopping."
 
         schema = {
@@ -955,7 +980,7 @@ class MinecraftAgent:
         """Render the system prompt locally from the latest bridge state."""
         state = self.bridge.agent_states.get(self.agent_name)
         if state is None:
-            logger.warning("No state available for %s, keeping previous prompt", self.agent_name)
+            log.warn("No state available for {name}, keeping previous prompt", name=self.agent_name)
             return
         self._system_prompt = render_system_prompt(
             template=TOOL_USE_SYSTEM_TEMPLATE,
@@ -972,7 +997,7 @@ class MinecraftAgent:
         run one action at a time, so parallel tool calls must queue up.
         """
         async with self._command_lock:
-            with logfire.span("execute_command {command_name}", command_name=command_name, args=args):
+            with log.span("execute_command {command_name}", command_name=command_name, args=args):
                 # Respect task deadline if set, otherwise use 120s default
                 cmd_timeout = 120.0
                 if self._deadline is not None:
@@ -1000,7 +1025,7 @@ class MinecraftAgent:
                     return await asyncio.wait_for(future, timeout=cmd_timeout)
                 except asyncio.TimeoutError:
                     self.bridge._pending_execute_commands.pop(request_id, None)
-                    logger.warning("Command %s timed out after %.0fs", command_name, cmd_timeout)
+                    log.warn("Command {cmd} timed out after {timeout:.0f}s", cmd=command_name, timeout=cmd_timeout)
                     return f"Command timed out after {cmd_timeout:.0f}s."
 
 

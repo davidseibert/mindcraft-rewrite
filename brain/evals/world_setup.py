@@ -7,15 +7,16 @@ between evaluation tasks and set up task-specific resources.
 from __future__ import annotations
 
 import asyncio
-import logging
 import math
 import random
 from typing import TYPE_CHECKING, Any
 
+import logfire
+
 if TYPE_CHECKING:
     from brain.bridge.client import MindcraftBridge
 
-logger = logging.getLogger(__name__)
+log = logfire.with_tags("evals")
 
 
 # ---------------------------------------------------------------------------

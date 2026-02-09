@@ -6,10 +6,10 @@ in Python while delegating staging/linting/execution to JS via the bridge.
 
 from __future__ import annotations
 
-import logging
 import re
 from typing import TYPE_CHECKING
 
+import logfire
 from pydantic_ai import Agent
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, UserPromptPart
 
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from brain.embeddings.skill_library import SkillLibrary
     from brain.models.state import AgentFullState
 
-logger = logging.getLogger(__name__)
+log = logfire.with_tags("codegen")
 
 MAX_ATTEMPTS = 5
 MAX_NO_CODE = 3
@@ -125,7 +125,7 @@ class CodeGenerator:
         code_timeout = self.code_timeout_mins * 60 if self.code_timeout_mins > 0 else 300.0
 
         for attempt in range(MAX_ATTEMPTS):
-            logger.info("Code generation attempt %d/%d", attempt + 1, MAX_ATTEMPTS)
+            log.info("Code generation attempt {attempt}/{max_attempts}", attempt=attempt + 1, max_attempts=MAX_ATTEMPTS)
 
             # Call the coding LLM
             result = await self.coding_agent.run(
@@ -140,10 +140,10 @@ class CodeGenerator:
             if code is None:
                 no_code_failures += 1
                 if no_code_failures >= MAX_NO_CODE:
-                    logger.warning("Agent would not write code after %d attempts", no_code_failures)
+                    log.warn("Agent would not write code after {no_code_failures} attempts", no_code_failures=no_code_failures)
                     return "Action failed, agent would not write code."
 
-                logger.warning("No code block in response (attempt %d), retrying", attempt + 1)
+                log.warn("No code block in response (attempt {attempt}), retrying", attempt=attempt + 1)
                 messages.append(
                     ModelResponse(parts=[TextPart(content=response_text)])
                 )
@@ -164,7 +164,7 @@ class CodeGenerator:
             )
 
             if exec_result.lint_error:
-                logger.warning("Lint error:\n%s", exec_result.lint_error)
+                log.warn("Lint error:\n{lint_error}", lint_error=exec_result.lint_error)
                 messages.append(
                     ModelResponse(parts=[TextPart(content=response_text)])
                 )
@@ -178,7 +178,7 @@ class CodeGenerator:
                 continue
 
             if exec_result.runtime_error:
-                logger.warning("Runtime error: %s", exec_result.runtime_error)
+                log.warn("Runtime error: {runtime_error}", runtime_error=exec_result.runtime_error)
                 messages.append(
                     ModelResponse(parts=[TextPart(content=response_text)])
                 )
@@ -200,7 +200,7 @@ class CodeGenerator:
                 f"Agent wrote this code: \n```{code}```\n"
                 f"Code Output:\n{exec_result.output}"
             )
-            logger.info("Code generation succeeded on attempt %d", attempt + 1)
+            log.info("Code generation succeeded on attempt {attempt}", attempt=attempt + 1)
             return summary
 
         return f"Code generation failed after {MAX_ATTEMPTS} attempts."
@@ -225,7 +225,7 @@ class CodeGenerator:
                     prompt, self.relevant_docs_count,
                 )
             except Exception:
-                logger.warning("Failed to get relevant skill docs", exc_info=True)
+                log.warn("Failed to get relevant skill docs", _exc_info=True)
 
         return render_system_prompt(
             template=CODING_SYSTEM_TEMPLATE,

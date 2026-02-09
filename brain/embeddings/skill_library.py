@@ -8,14 +8,14 @@ retrieval for the ``$CODE_DOCS`` prompt placeholder.
 from __future__ import annotations
 
 import json
-import logging
+import logfire
 from pathlib import Path
 
 from pydantic_ai import Embedder
 
 from brain.embeddings.similarity import cosine_similarity, word_overlap_score
 
-logger = logging.getLogger(__name__)
+log = logfire.with_tags("embeddings")
 
 DEFAULT_SKILL_DOCS_PATH = (
     Path(__file__).resolve().parent.parent / "data" / "skill_docs.json"
@@ -51,24 +51,24 @@ class SkillLibrary:
     async def init(self) -> None:
         """Load skill docs and embed their summaries."""
         self._docs = self._load_docs()
-        logger.info("Loaded %d skill docs from %s", len(self._docs), self._skill_docs_path)
+        log.info("Loaded {num_docs} skill docs from {path}", num_docs=len(self._docs), path=str(self._skill_docs_path))
 
         if self._embedder is not None:
             try:
                 summaries = [d["summary"] for d in self._docs]
                 result = await self._embedder.embed_documents(summaries)
                 self._embeddings = [list(emb) for emb in result.embeddings]
-                logger.info("Embedded %d skill docs", len(self._embeddings))
+                log.info("Embedded {num_docs} skill docs", num_docs=len(self._embeddings))
             except Exception:
-                logger.warning("Failed to embed skill docs, falling back to word overlap", exc_info=True)
+                log.warn("Failed to embed skill docs, falling back to word overlap", _exc_info=True)
                 self._embeddings = None
         else:
-            logger.info("No embedder — using word overlap fallback")
+            log.info("No embedder — using word overlap fallback")
 
     def _load_docs(self) -> list[dict]:
         """Load skill_docs.json from disk."""
         if not self._skill_docs_path.exists():
-            logger.warning("skill_docs.json not found at %s", self._skill_docs_path)
+            log.warn("skill_docs.json not found at {path}", path=str(self._skill_docs_path))
             return []
         text = self._skill_docs_path.read_text(encoding="utf-8")
         return json.loads(text)
@@ -121,7 +121,7 @@ class SkillLibrary:
                     for i, emb in enumerate(self._embeddings)
                 ]
             except Exception:
-                logger.warning("Embedding query failed, falling back to word overlap", exc_info=True)
+                log.warn("Embedding query failed, falling back to word overlap", _exc_info=True)
 
         # Fallback: word overlap on summaries
         return [

@@ -7,7 +7,7 @@ using PydanticAI ``ModelMessage`` as the native message format.
 from __future__ import annotations
 
 import json
-import logging
+import logfire
 from typing import Any
 
 from pydantic_ai import Agent
@@ -21,7 +21,7 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 
-logger = logging.getLogger(__name__)
+log = logfire.with_tags("history")
 
 # Default from JS settings.max_messages — caller can override.
 DEFAULT_MAX_MESSAGES = 20
@@ -135,9 +135,9 @@ class ConversationHistory:
                     + "...(Memory truncated to 500 chars. Compress it more next time)"
                 )
             self.memory = new_memory
-            logger.info("Memory updated (%d chars)", len(self.memory))
+            log.info("Memory updated ({num_chars} chars)", num_chars=len(self.memory))
         except Exception:
-            logger.exception("Failed to summarize memories")
+            log.exception("Failed to summarize memories")
 
     def clear(self) -> None:
         """Reset messages and memory."""

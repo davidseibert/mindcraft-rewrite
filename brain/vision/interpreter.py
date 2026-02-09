@@ -8,7 +8,7 @@ block info to the result.
 from __future__ import annotations
 
 import base64
-import logging
+import logfire
 from typing import TYPE_CHECKING
 
 from pydantic_ai import Agent
@@ -19,7 +19,7 @@ from brain.prompt.renderer import format_stats
 if TYPE_CHECKING:
     from brain.models.state import AgentFullState
 
-logger = logging.getLogger(__name__)
+log = logfire.with_tags("vision")
 
 # Ported from the original JS ``image_analysis`` prompt template.
 VISION_ANALYSIS_TEMPLATE = (
@@ -61,7 +61,7 @@ class VisionInterpreter:
             image_bytes = base64.b64decode(image_base64)
         except Exception as exc:
             error_msg = f"Error decoding image: {exc}"
-            logger.warning(error_msg)
+            log.warn(error_msg)
             return f"{error_msg}\n{center_block}" if center_block else error_msg
 
         # Build vision system prompt
@@ -83,7 +83,7 @@ class VisionInterpreter:
             )
             analysis = result.output or ""
         except Exception as exc:
-            logger.exception("Vision analysis failed")
+            log.exception("Vision analysis failed")
             analysis = f"Error analyzing image: {exc}"
 
         if center_block:

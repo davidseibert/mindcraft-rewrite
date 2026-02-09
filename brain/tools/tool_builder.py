@@ -6,14 +6,14 @@ sends structured args to JS for execution via a provided callback.
 
 from __future__ import annotations
 
-import logging
+import logfire
 from typing import Any, Callable, Coroutine
 
 from pydantic_ai import Tool
 
 from brain.tools.commands import CommandDef, ParamDef
 
-logger = logging.getLogger(__name__)
+log = logfire.with_tags("tools")
 
 ExecuteFn = Callable[[str, dict[str, Any]], Coroutine[Any, Any, str | None]]
 
@@ -73,7 +73,7 @@ def _make_tool_fn(
         for param_name, param_def in cmd_params.items():
             if param_name not in kwargs and param_def.default is not None:
                 kwargs[param_name] = param_def.default
-        logger.info("Executing tool %s(%s)", cmd_name, kwargs)
+        log.info("Executing tool {cmd_name}({kwargs})", cmd_name=cmd_name, kwargs=kwargs)
         result = await execute_fn(cmd_name, kwargs)
         return result or "Command executed."
 
