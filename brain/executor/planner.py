@@ -25,6 +25,17 @@ class PlanStep:
 # ---------------------------------------------------------------------------
 
 KNOWN_RECIPES: dict[str, list[PlanStep]] = {
+    "oak_planks": [
+        PlanStep("craft", "oak_planks", 1),
+    ],
+    "stick": [
+        PlanStep("craft", "oak_planks", 1),
+        PlanStep("craft", "stick", 1),
+    ],
+    "crafting_table": [
+        PlanStep("craft", "oak_planks", 1),
+        PlanStep("craft", "crafting_table", 1),
+    ],
     "wooden_pickaxe": [
         PlanStep("gather", "oak_log", 4),
         PlanStep("craft", "oak_planks", 1),
